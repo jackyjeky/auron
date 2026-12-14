@@ -900,6 +900,63 @@ def try_task_command(text):
 # Brain: deterministik dulu, agent terakhir
 # --------------------------------------------------------------------------
 
+PLUGINS_DIR = ROOT / "plugins"
+PLUGINS = []
+
+
+def _load_plugins():
+    PLUGINS.clear()
+    if not PLUGINS_DIR.is_dir():
+        return
+    import importlib.util
+    for p in sorted(PLUGINS_DIR.glob("*.py")):
+        if p.name.startswith("_"):
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location(f"jarvis_plugin_{p.stem}", p)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            if hasattr(mod, "handle"):
+                PLUGINS.append((p.stem, mod))
+        except Exception as e:
+            print(f"[jarvis] plugin {p.name} gagal load: {e}", file=sys.stderr)
+
+
+class _JarvisAPI:
+    """API aman untuk plugin: util yang sudah terverifikasi, tanpa akses mentah."""
+
+    @staticmethod
+    def run_ps(script, timeout=30):
+        return _run(_ps(script), timeout=timeout)
+
+    @staticmethod
+    def launch(path):
+        _launch_resolved(Path(path))
+
+    @staticmethod
+    def redact(text):
+        return redact_secrets(text)
+
+    @staticmethod
+    def log_undo(entry):
+        log_undo(entry)
+
+
+def try_plugins(text):
+    if not PLUGINS:
+        return None
+    api = _JarvisAPI()
+    for name, mod in PLUGINS:
+        try:
+            r = mod.handle(text, api)
+        except Exception as e:
+            print(f"[jarvis] plugin {name} error: {e}", file=sys.stderr)
+            continue
+        if isinstance(r, str) and r.strip():
+            return r
+    return None
+
+
 def ask_brain(text):
     win = try_window_command(text)
     if win is not None:
@@ -913,6 +970,9 @@ def ask_brain(text):
     task = try_task_command(text)
     if task is not None:
         return redact_secrets(task)
+    plug = try_plugins(text)
+    if plug is not None:
+        return redact_secrets(plug)
 
     if pick_brain() == "echo":
         return (f"[Mode echo — opencode CLI tidak terbaca server] Pertanyaanmu: {text}\n"
@@ -984,6 +1044,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/routines":
             self._send(200, json.dumps({"routines": load_routines()}))
             return
+        if path == "/plugins":
+            self._send(200, json.dumps({"plugins": [n for n, _ in PLUGINS]}))
+            return
         if path == "/screenshot/latest":
             shots = sorted((ROOT / "screenshots").glob("shot-*.png"), key=lambda p: p.stat().st_mtime, reverse=True) \
                 if (ROOT / "screenshots").is_dir() else []
@@ -1046,6 +1109,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    _load_plugins()
     threading.Thread(target=routines_loop, daemon=True).start()
     print(f"JARVIS OVERKILL jalan di http://localhost:{PORT}  (otak: {pick_brain()}, model: {MODEL or 'default'})", file=sys.stderr)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

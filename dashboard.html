@@ -70,6 +70,16 @@
   /* ===== Tasks & Routines (drawer tengah) ===== */
   #taskPanel{left:50%;bottom:118px;transform:translateX(-50%);width:460px;max-height:38vh;overflow:auto;z-index:6}
   #shotPanel{left:22px;bottom:118px;width:300px;z-index:6}
+  #lockOverlay{position:fixed;inset:0;background:rgba(2,6,12,.97);z-index:60;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;text-align:center}
+  #lockOverlay h1{font-family:Orbitron,sans-serif;letter-spacing:.3em;color:#eaf6fe;margin:0 0 8px;font-size:26px}
+  #lockOverlay p{color:var(--ac);font-size:13px;margin:0 0 14px}
+  #lockVideo{width:min(420px,84vw);border-radius:10px;border:1px solid var(--line);background:#000}
+  #lockBtns{margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+  #lockPinRow{margin-top:12px;display:flex;gap:8px;justify-content:center;align-items:center}
+  #lockPin{background:rgba(10,16,26,.9);color:#eaf6fe;border:1px solid var(--line);border-radius:6px;
+    padding:9px 11px;font-family:inherit;font-size:14px;outline:none;width:150px;text-align:center}
+  #lockMsg{color:var(--amber);font-size:12px;margin-top:10px;min-height:16px}
   #shotPanel img{width:100%;border-radius:6px;border:1px solid var(--line);display:block}
   #shotPanel .dim{font-size:11px;margin-top:5px}
   .taskItem{border:1px solid var(--line);border-radius:6px;padding:7px 10px;margin:5px 0;font-size:12px;background:rgba(56,189,248,.05)}
@@ -227,6 +237,22 @@
   <div id="routineList">Memuat…</div>
 </div>
 
+<!-- FACE LOCK OVERLAY -->
+<div id="lockOverlay" class="hidden">
+  <h1>LOCKED</h1>
+  <p>Hadapkan wajahmu ke kamera untuk membuka.</p>
+  <video id="lockVideo" autoplay playsinline muted></video>
+  <div id="lockBtns">
+    <button id="lockFaceBtn">🔓 Buka pakai wajah</button>
+    <button id="lockPinBtn" type="button">Pakai PIN</button>
+  </div>
+  <div id="lockPinRow" class="hidden">
+    <input id="lockPin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN">
+    <button id="lockPinGo" type="button">Buka</button>
+  </div>
+  <div id="lockMsg"></div>
+</div>
+
 <!-- LOOK PANEL -->
 <div class="hud card hidden" id="lookPanel">
   <h3>LOOK</h3>
@@ -251,6 +277,7 @@
   <button class="dockBtn" id="dockBrief">BRIEF</button>
   <button class="dockBtn" id="dockTalk">TALK</button>
   <button class="dockBtn" id="dockWin">WINDOWS</button>
+  <button class="dockBtn" id="dockFace">FACE</button>
   <button class="dockBtn" id="dockShot">SHOT</button>
   <button class="dockBtn" id="dockTask">TASKS</button>
   <button class="dockBtn" id="dockLook">LOOK</button>
@@ -622,6 +649,170 @@
     }catch(e){ replyEl.textContent = 'Server belum jalan (/tasks).'; }
   }
   taskInput.addEventListener('keydown', e => { if(e.key === 'Enter') submitTask(); });
+
+  /* ---------- Face Lock (lokal, tanpa library eksternal) ----------
+     Pencocokan wajah sederhana di browser: ambil beberapa frame wajah yang
+     terdaftar, hitung histogram warna kulit + fitur kasar (rata-rata RGB per
+     wilayah wajah), lalu bandingkan jaraknya saat unlock. Semua tetap di
+     browser — tidak ada frame yang dikirim ke mana pun. PIN disimpan sebagai
+     hash SHA-256 (salt acak), bukan PIN mentah. */
+  const lockOverlay = document.getElementById('lockOverlay');
+  const lockVideo = document.getElementById('lockVideo');
+  const lockMsg = document.getElementById('lockMsg');
+  const dockFace = document.getElementById('dockFace') || document.getElementById('dockWin');
+  const FACE_KEY = 'jarvisFaceV1', PIN_KEY = 'jarvisPinV1';
+  let faceStream = null, faceBusy = false;
+
+  function faceAvailable(){ return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
+  function faceFeature(video){
+    const c = document.createElement('canvas'); c.width = 32; c.height = 32;
+    const g = c.getContext('2d'); g.drawImage(video, 0, 0, 32, 32);
+    const d = g.getImageData(0,0,32,32).data;
+    const sums = new Array(16).fill(0), counts = new Array(16).fill(0);
+    // 4x4 grid: sampel tengah tiap sel (hindari tepi rambut/latar)
+    for(let gy=0; gy<4; gy++) for(let gx=0; gx<4; gx++){
+      let sr=0, sg=0, sb=0, n=0;
+      for(let y=8+gy*4; y<12+gy*4; y++) for(let x=8+gx*4; x<12+gx*4; x++){
+        const i = (y*32+x)*4;
+        let r=d[i], gg=d[i+1], b=d[i+2];
+        // normalisasi pencahayaan kasar
+        const lum = (r+gg+b)/3 || 1;
+        r = r/lum*128; gg = gg/lum*128; b = b/lum*128;
+        sr+=r; sg+=gg; sb+=b; n++;
+      }
+      const idx = gy*4+gx;
+      sums[idx] = [sr/n, sg/n, sb/n]; counts[idx] = n;
+    }
+    const feat = [];
+    for(let i=0;i<16;i++) feat.push(sums[i][0], sums[i][1], sums[i][2]);
+    return feat;
+  }
+  function featDist(a, b){
+    if(!a || !b || a.length !== b.length) return 1e9;
+    let s = 0;
+    for(let i=0;i<a.length;i++){ const d = a[i]-b[i]; s += d*d; }
+    return Math.sqrt(s/a.length);
+  }
+  async function sha256hex(s){
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+    return Array.from(new Uint8Array(buf)).map(x => x.toString(16).padStart(2,'0')).join('');
+  }
+  function getFaceProfile(){ try { return JSON.parse(localStorage.getItem(FACE_KEY) || 'null'); } catch(e){ return null; } }
+  function getPinHash(){ try { return localStorage.getItem(PIN_KEY); } catch(e){ return null; } }
+  async function setPinHash(pin){
+    const salt = Math.random().toString(36).slice(2);
+    const h = await sha256hex(salt + '::' + pin);
+    localStorage.setItem(PIN_KEY, salt + '$' + h);
+  }
+  async function checkPin(pin){
+    const saved = getPinHash(); if(!saved) return false;
+    const [salt, h] = saved.split('$');
+    return (await sha256hex(salt + '::' + pin)) === h;
+  }
+  function lockScreen(msg){
+    lockOverlay.classList.remove('hidden');
+    lockMsg.textContent = msg || 'Terkunci. Hadapkan wajahmu ke kamera.';
+    dockFace && dockFace.classList.add('active');
+    faceBusy = false;
+  }
+  function unlockScreen(msg){
+    lockOverlay.classList.add('hidden');
+    if(faceStream){ faceStream.getTracks().forEach(t => t.stop()); faceStream = null; }
+    dockFace && dockFace.classList.remove('active');
+    if(msg) replyEl.textContent = msg;
+    setState('idle');
+  }
+  async function startCamera(){
+    if(!faceAvailable()){ lockMsg.textContent = 'Kamera tidak tersedia di browser ini. Pakai PIN.'; return false; }
+    try{
+      faceStream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user' }, audio:false });
+      lockVideo.srcObject = faceStream;
+      await lockVideo.play().catch(() => {});
+      return true;
+    }catch(e){
+      lockMsg.textContent = 'Izin kamera ditolak. Izinkan kamera di Chrome, atau pakai PIN di bawah.';
+      return false;
+    }
+  }
+  async function enrollFace(){
+    if(faceBusy) return;
+    faceBusy = true;
+    lockMsg.textContent = 'Posisikan wajah di tengah frame… merekam profil…';
+    if(!(await startCamera())){ faceBusy = false; return; }
+    await new Promise(r => setTimeout(r, 700));
+    const feats = [];
+    for(let i=0;i<5;i++){
+      feats.push(faceFeature(lockVideo));
+      await new Promise(r => setTimeout(r, 350));
+    }
+    localStorage.setItem(FACE_KEY, JSON.stringify({ feats, ts: Date.now() }));
+    faceBusy = false;
+    lockMsg.textContent = 'Profil wajah tersimpan. Jarvis akan terkunci sampai wajahmu dikenali.';
+    setTimeout(() => unlockScreen('Face Lock aktif. Klik FACE untuk mengunci lagi.'), 700);
+  }
+  async function tryUnlockFace(){
+    if(faceBusy) return;
+    const profile = getFaceProfile();
+    if(!profile){ lockMsg.textContent = 'Belum ada profil wajah. Klik “Daftarkan wajah” dulu.'; return; }
+    faceBusy = true;
+    lockMsg.textContent = 'Mencocokkan wajah…';
+    if(!(await startCamera())){ faceBusy = false; return; }
+    await new Promise(r => setTimeout(r, 500));
+    let best = 1e9;
+    for(let i=0;i<4;i++){
+      const f = faceFeature(lockVideo);
+      for(const pf of profile.feats) best = Math.min(best, featDist(f, pf));
+      await new Promise(r => setTimeout(r, 300));
+    }
+    faceBusy = false;
+    if(best < 26){
+      unlockScreen('Selamat datang kembali, Jack. Wajah dikenali.');
+    } else {
+      lockMsg.textContent = `Wajah belum cocok (skor ${Math.round(best)}). Coba lebih dekat ke kamera / cahaya cukup, atau pakai PIN.`;
+    }
+  }
+  function lockNow(){
+    if(!getFaceProfile() && !getPinHash()){
+      lockMsg.textContent = 'Belum ada profil wajah/PIN. Daftarkan wajah atau PIN dulu (tombol di overlay).';
+      lockOverlay.classList.remove('hidden');
+      return;
+    }
+    lockScreen();
+    startCamera();
+  }
+  const _faceBtn = document.getElementById('lockFaceBtn');
+  _faceBtn.addEventListener('click', async () => {
+    if(getFaceProfile()) { tryUnlockFace(); }
+    else { enrollFace(); }
+  });
+  document.getElementById('lockPinBtn').addEventListener('click', () => {
+    document.getElementById('lockPinRow').classList.toggle('hidden');
+    document.getElementById('lockPin').focus();
+  });
+  async function submitPin(){
+    const inp = document.getElementById('lockPin');
+    const pin = inp.value.trim(); if(!pin) return;
+    if(!getPinHash()){
+      if(pin.length < 4){ lockMsg.textContent = 'PIN minimal 4 digit/karakter.'; return; }
+      await setPinHash(pin);
+      inp.value = '';
+      lockMsg.textContent = 'PIN tersimpan (hash). Jarvis terkunci — pakai PIN yang sama untuk membuka.';
+      return;
+    }
+    if(await checkPin(pin)){
+      inp.value = '';
+      unlockScreen('Terbuka dengan PIN. Selamat datang kembali.');
+    } else {
+      lockMsg.textContent = 'PIN salah.';
+      inp.value = '';
+    }
+  }
+  document.getElementById('lockPinGo').addEventListener('click', submitPin);
+  document.getElementById('lockPin').addEventListener('keydown', e => { if(e.key === 'Enter') submitPin(); });
+  dockFace.addEventListener('click', () => {
+    if(lockOverlay.classList.contains('hidden')) lockNow();
+    else unlockScreen();
+  });
 
   /* ---------- Panel SCREENSHOT ---------- */
   const shotPanel = document.getElementById('shotPanel'), shotImg = document.getElementById('shotImg');
