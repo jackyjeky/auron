@@ -421,12 +421,29 @@
     if(state.mode === 'thinking') return 0.25;
     return 0.10 + 0.05*Math.sin(t*1.6);
   }
+  // Partikel debu mengelilingi inti (murah: ~90 titik matematis, tanpa gambar)
+  const dust = Array.from({length:90}, () => ({
+    a: Math.random()*Math.PI*2,
+    r: 0.75 + Math.random()*0.85,
+    s: (Math.random()*0.5 + 0.15) * (Math.random() < 0.5 ? -1 : 1),
+    sz: Math.random()*1.8 + 0.7,
+  }));
+  function drawDust(t, R){
+    for(const p of dust){
+      const a = p.a + t*p.s;
+      const rr = R*p.r*(1 + 0.05*Math.sin(t*1.3 + p.a*3));
+      const x = CC + Math.cos(a)*rr, y = CC + Math.sin(a)*rr*0.92;
+      cctx.fillStyle = rgba(0.35 + 0.3*Math.abs(Math.sin(p.a*2 + t*0.7)));
+      cctx.beginPath(); cctx.arc(x, y, p.sz, 0, 7); cctx.fill();
+    }
+  }
   function drawCore(now){
     const t = now/1000;
     cctx.clearRect(0,0,CW,CW);
     const R = CC*0.66;
     const amp = waveAmp(t);
 
+    drawDust(t, R);
     // radar sweep
     const sweep = t*1.2 % (Math.PI*2);
     cctx.fillStyle = rgba(state.mode === 'listening' ? 0.10 : 0.05);
@@ -475,12 +492,18 @@
   }
 
   let frame = 0;
+  let lastDrawTs = 0;
   function draw(now){
     requestAnimationFrame(draw);
     frame++;
+    const dt = now - lastFrameTs; lastFrameTs = now;
+    if(dt > 0) perfFps = perfFps*0.9 + (1000/Math.max(dt,1))*0.1;
+    if(document.hidden) return; // tab ditinggal: animasi benar-benar berhenti
     const busy = speaking.value || state.mode !== 'idle';
     if(LOOK.motion === 'calm' && frame % 3 !== 0 && !busy) return;
     if(LOOK.motion === 'still' && frame > 1 && !busy) return;
+    if(now - lastDrawTs < 1000/60 && !busy) return; // cap ~60fps saat idle
+    lastDrawTs = now;
     drawBg();
     drawCore(now);
   }
@@ -836,6 +859,21 @@
     dockLook.classList.toggle('active', open);
   });
   const bgs = ['grid','hex','stars','plain'], motions = ['full','calm','still'];
+  /* ---------- Perf guard: hemat baterai/CPU otomatis ----------
+     Tab tersembunyi (jarvis ditinggal) atau jendela tidak fokus -> animasi
+     dijeda total. FPS diukur live; kalau frame drop beruntun, motion diturunkan
+     otomatis (FULL -> CALM). Ini yang bikin HUD sangar tapi tetap ringan. */
+  let perfFps = 60, lastFrameTs = performance.now(), slowStreak = 0;
+  document.addEventListener('visibilitychange', () => {
+    if(document.hidden) setState(state.mode, coreHint.textContent);
+  });
+  setInterval(() => {
+    if(LOOK.motion !== 'full' || document.hidden) return;
+    if(perfFps < 24){
+      slowStreak++;
+      if(slowStreak >= 3){ LOOK.motion = 'calm'; applyLook(); slowStreak = 0; }
+    } else slowStreak = 0;
+  }, 4000);
   document.getElementById('dockBg').addEventListener('click', () => {
     LOOK.bg = bgs[(bgs.indexOf(LOOK.bg)+1) % bgs.length]; applyLook();
   });
