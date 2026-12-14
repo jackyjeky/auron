@@ -1,0 +1,1051 @@
+"""JARVIS OVERKILL — server lokal (Python stdlib saja).
+
+Jalankan:  python server.py
+Lalu buka: http://localhost:8765  (di Chrome untuk voice)
+
+Endpoint:
+  GET  /              -> dashboard.html (Voice Core HUD)
+  GET  /health        -> {ok, brain, model}
+  GET  /stats         -> CPU/mem/disk/uptime/processes untuk gauge HUD
+  GET  /weather       -> cuaca Open-Meteo (tanpa API key)
+  GET  /windows       -> daftar window terbuka (terverifikasi, via window_ctl.ps1)
+  GET  /tasks         -> daftar background tasks
+  POST /tasks {text}  -> buat background task (dijalankan agent, hasil di /tasks)
+  GET  /routines      -> daftar routine terjadwal
+  POST /routines {name, cron|every_minutes, text, enabled}
+  POST /ask {text}    -> perintah user. Urutan:
+      1) perintah deterministik lokal (window control, buka app/folder/file/URL,
+         volume/brightness/media/lock/screenshot/clipboard/jam/tanggal, undo)
+      2) agent OpenCode (standalone, JSON) untuk sisanya — kerjakan sampai
+         selesai + verifikasi; balasan intent-only dipaksa eksekusi ulang sekali.
+      Semua balasan teks melewati redact_secrets().
+
+Tidak ada endpoint yang bisa mengirim email / memposting / membayar /
+menghapus permanen. Aksi berisiko (shutdown/restart) diblokir di jalur
+deterministik dan wajib approval eksplisit di jalur agent.
+Model: env JARVIS_MODEL (default opencode/muse-ember-1.1-free; Groq global
+ditolak karena limit TPM organisasinya lebih kecil dari 1 request agent).
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.request as _urlopen_mod
+from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+PORT = int(os.environ.get("JARVIS_PORT", "8765"))
+BRAIN = os.environ.get("JARVIS_BRAIN", "auto").lower()
+MODEL = os.environ.get("JARVIS_MODEL", "opencode/muse-ember-1.1-free")
+TIMEOUT = 280
+UNDO_LOG = ROOT / "undo.jsonl"
+TASKS_DIR = ROOT / "tasks"
+ROUTINES_FILE = ROOT / "routines.json"
+
+# --- env var user (hasil `setx`) dari registry bila belum ada di proses ini ---
+try:
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as _key:
+        for _var in ("GOOGLE_MCP_CLIENT_ID", "GOOGLE_MCP_CLIENT_SECRET",
+                     "GITHUB_PERSONAL_ACCESS_TOKEN", "FISH_API_KEY",
+                     "JARVIS_MODEL", "JARVIS_PORT", "JARVIS_BRAIN"):
+            if not os.environ.get(_var):
+                try:
+                    _val, _ = winreg.QueryValueEx(_key, _var)
+                    if _val:
+                        os.environ[_var] = _val
+                except FileNotFoundError:
+                    pass
+except Exception:
+    pass
+
+MODEL = os.environ.get("JARVIS_MODEL", MODEL)
+PORT = int(os.environ.get("JARVIS_PORT", PORT))
+BRAIN = os.environ.get("JARVIS_BRAIN", BRAIN).lower()
+TASKS_DIR.mkdir(exist_ok=True)
+
+SYSTEM_PROMPT = (
+    "Kamu JARVIS OVERKILL, agen serba bisa user di OpenCode (baca AGENTS.md proyek ini untuk aturan lengkap). "
+    "Kerjakan perintah di bawah SAMPAI SELESAI pakai tool (shell/read/write/edit/web/MCP yang enabled), "
+    "lalu verifikasi hasilnya dengan membaca output/file, baru laporkan hasil akhir ringkas dalam Bahasa Indonesia. "
+    "DILARANG berhenti di niat ('siap, aku jalankan...') tanpa tool call di run yang sama — itu dianggap gagal. "
+    "Jangan perkenalan, jangan ringkas AGENTS.md, jangan bertanya balik kalau perintahnya jelas. "
+    "Dilarang tanpa approval eksplisit user: kirim email, posting, bayar/ads spend, hapus permanen, shutdown/restart. "
+    "Kalau tidak bisa, sebutkan alasannya dalam 1 kalimat dan apa yang kurang (login/path/dll)."
+)
+
+
+# --------------------------------------------------------------------------
+# Util umum
+# --------------------------------------------------------------------------
+
+def _run(cmd, timeout=60, cwd=None):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                          cwd=cwd or ROOT, encoding="utf-8", errors="replace")
+
+
+def _ps(script):
+    return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script]
+
+
+def log_undo(entry):
+    try:
+        with open(UNDO_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({**entry, "ts": datetime.now().isoformat(timespec="seconds")}, ensure_ascii=False) + "\n")
+    except Exception as e:
+        print(f"[jarvis] undo log gagal: {e}", file=sys.stderr)
+
+
+def read_undo():
+    try:
+        lines = UNDO_LOG.read_text(encoding="utf-8").strip().splitlines()
+        return [json.loads(x) for x in lines if x.strip()]
+    except Exception:
+        return []
+
+
+# --------------------------------------------------------------------------
+# Redaction (dari OpenUltron): sensor OTP/kartu/key/token dari balasan
+# --------------------------------------------------------------------------
+
+_REDACT_RULES = [
+    (re.compile(r"(?i)\b(otp|one[- ]time password|kode verifikasi|kode otp|verification code)\b[^\d]{0,30}(\d{4,8})"),
+     r"\1 [DIREDAKSI]"),
+    (re.compile(r"\b(?:\d{4}[- ]?){3}\d{4}\b"), "[KARTU DIREDAKSI]"),          # kartu kredit
+    (re.compile(r"\bsk-(?:or-|ant-|live-)?[A-Za-z0-9_\-]{16,}\b"), "[KEY DIREDAKSI]"),
+    (re.compile(r"\bnvapi-[A-Za-z0-9_\-]{8,}\b"), "[KEY DIREDAKSI]"),
+    (re.compile(r"\bGOCSPX-[A-Za-z0-9_\-]{8,}\b"), "[SECRET DIREDAKSI]"),
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"), "[TOKEN DIREDAKSI]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b"), "[TOKEN DIREDAKSI]"),
+    (re.compile(r"(?i)\b(password|passwd|kata sandi|secret|api[_-]?key|access[_-]?token|client_secret)\s*[:=]\s*\S+"),
+     r"\1=[DIREDAKSI]"),
+    (re.compile(r"\b\d{6}\b(?=\s*(?:adalah|is|:|One Time Password|OTP))", re.I), "[OTP DIREDAKSI]"),
+]
+
+
+def redact_secrets(text):
+    if not text:
+        return text
+    out = text
+    for pat, rep in _REDACT_RULES:
+        out = pat.sub(rep, out)
+    return out
+
+
+# --------------------------------------------------------------------------
+# OpenCode invocation (exe asli, bukan shim .cmd)
+# --------------------------------------------------------------------------
+
+def opencode_exe():
+    found = shutil.which("opencode")
+    candidates = []
+    if found:
+        candidates.append(Path(found).resolve().parent / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe")
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        candidates.append(Path(appdata) / "npm" / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe")
+    for c in candidates:
+        if c.is_file():
+            return str(c)
+    return found
+
+
+def opencode_command(args):
+    exe = opencode_exe()
+    if not exe:
+        return None
+    lower = exe.lower()
+    if lower.endswith((".cmd", ".bat")):
+        return [os.environ.get("COMSPEC", "cmd.exe"), "/c", exe, *args]
+    if lower.endswith(".ps1"):
+        return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", exe, *args]
+    return [exe, *args]
+
+
+def pick_brain():
+    if BRAIN == "echo":
+        return "echo"
+    return "opencode" if opencode_exe() else "echo"
+
+
+def extract_final_text(stdout):
+    """Ambil teks jawaban final dari `opencode run --format json` (pesan terakhir)."""
+    by_msg, order = {}, []
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            ev = json.loads(line)
+        except Exception:
+            continue
+        if ev.get("type") != "text":
+            continue
+        part = ev.get("part") or {}
+        txt = part.get("text") or ""
+        if not txt.strip():
+            continue
+        mid = part.get("messageID") or ev.get("sessionID") or "x"
+        if mid not in by_msg:
+            by_msg[mid] = []
+            order.append(mid)
+        by_msg[mid].append(txt)
+    if not order:
+        return ""
+    return "".join(by_msg[order[-1]]).strip()
+
+
+_INTENT_RE = re.compile(
+    r"(akan|bakal|siap|langsung).{0,60}(jalankan|buka|kerjakan|buatkan|eksekusi|proses)"
+    r"|\b(aku|saya|ku)\s+(jalankan|kerjakan|buatkan)\b", re.S | re.I)
+
+
+def is_intent_only(reply):
+    t = (reply or "").lower()
+    if not t:
+        return False
+    if any(w in t for w in ("sudah", "berhasil", "selesai", "terverifikasi", "dibuat", "kubuka")):
+        return False
+    return bool(_INTENT_RE.search(t))
+
+
+def run_opencode(prompt):
+    args = ["run", "--standalone", "--format", "json"]
+    if MODEL:
+        args += ["--model", MODEL]
+    args.append(prompt)
+    cmd = opencode_command(args)
+    if cmd is None:
+        return "Maaf, perintah opencode tidak ditemukan di PATH.", True
+    try:
+        out = _run(cmd, timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return f"Maaf, otak timeout setelah {TIMEOUT} detik. Coba lagi dengan tugas lebih kecil.", True
+    except FileNotFoundError as e:
+        print(f"[jarvis] FileNotFound: {e} cmd0={cmd[0]!r} exe={opencode_exe()!r}", file=sys.stderr)
+        return "Maaf, perintah opencode tidak ditemukan di PATH.", True
+    reply = extract_final_text(out.stdout or "")
+    if not reply and out.returncode == 0:
+        raw = (out.stdout or "").strip()
+        reply = raw if raw and not raw.startswith("{") else ""
+    if out.returncode != 0 or not reply:
+        err = re.sub(r"\x1b\[[0-9;]*m", "", ((out.stderr or reply or "tidak ada output").strip().splitlines() or ["error"])[-1][:300])
+        return f"Maaf, otak (opencode) gagal jalan: {err}", True
+    return reply, False
+
+
+# --------------------------------------------------------------------------
+# Window control (port dari Mark LVIII): aksi per nama app + verifikasi
+# --------------------------------------------------------------------------
+
+def run_window_ctl(action, app=""):
+    script = ROOT / "window_ctl.ps1"
+    cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+           "-File", str(script), "-Action", action]
+    if app:
+        cmd += ["-AppName", app]
+    try:
+        out = _run(cmd, timeout=45)
+    except Exception as e:
+        print(f"[jarvis] window_ctl gagal: {e}", file=sys.stderr)
+        return None
+    for line in reversed((out.stdout or "").splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                return json.loads(line)
+            except Exception:
+                continue
+    print(f"[jarvis] window_ctl output tak terbaca: {(out.stdout or '')[:160]!r}", file=sys.stderr)
+    return None
+
+
+def try_window_command(text):
+    t = text.strip()
+    low = t.lower()
+    if re.search(r"\b(daftar|list|lihat|tampilkan)\b.{0,30}\b(window|jendela|aplikasi|app)\b", low) \
+            or "window apa" in low or "jendela apa" in low or "aplikasi apa" in low:
+        r = run_window_ctl("list")
+        if not r or "windows" not in r:
+            return "Gagal membaca daftar window."
+        wins = r["windows"] or []
+        if not wins:
+            return "Tidak ada window terbuka."
+        return "Window terbuka: " + "; ".join(f"{w['process']} — {w['title']}" for w in wins[:15]) + "."
+    action = None
+    if re.search(r"\bsnap\b", low) or (re.search(r"\b(geser|pindah|letakkan|taruh)\b", low) and ("kiri" in low or "kanan" in low)):
+        action = "snapLeft" if "kiri" in low else ("snapRight" if "kanan" in low else None)
+    elif re.search(r"\b(minimis|minimise|minimize|minimalkan|kecilkan)\b", low):
+        action = "minimize"
+    elif re.search(r"\b(maksimis|maximise|maximize|maksimalkan|perbesar|fullscreen|full screen)\b", low):
+        action = "maximize"
+    elif re.search(r"\b(pulihkan|restore)\b", low):
+        action = "restore"
+    elif re.search(r"\b(fokuskan|fokus|focus|bawa ke depan|tampilkan di depan)\b", low):
+        action = "focus"
+    if not action:
+        return None
+    app = re.sub(r"\b(snap|geser|pindah|letakkan|taruh|minimiskan|minimise|minimize|minimalkan|kecilkan|"
+                 r"maksimalkan|maximise|maximize|perbesar|fullscreen|full screen|pulihkan|restore|kembalikan|"
+                 r"fokuskan|fokus|focus)\b", "", t, flags=re.I)
+    app = re.sub(r"\bke\s+(kiri|kanan)\b", "", app, flags=re.I)
+    app = re.sub(r"\b(kiri|kanan)\b", "", app, flags=re.I)
+    app = app.strip(" .!?")
+    app = re.sub(r"^(tolong|please|window|jendela|aplikasi|app)\s+", "", app, flags=re.I)
+    app = re.sub(r"\s+(window|jendela|aplikasi|app)$", "", app.strip(), flags=re.I).strip(" .!?")
+    labels = {"minimize": "diminimalkan", "maximize": "dimaksimalkan", "restore": "dipulihkan",
+              "snapLeft": "di-snap ke kiri", "snapRight": "di-snap ke kanan", "focus": "difokuskan"}
+    r = run_window_ctl(action, app)
+    if r is None:
+        return "Gagal menjalankan kontrol window."
+    name = r.get("app") or app or "window"
+    if r.get("ok"):
+        return f"Sudah: {name} {labels[action]} (terverifikasi — {r.get('detail', '')})."
+    if r.get("detail"):
+        return f"Belum terverifikasi: {name} {labels[action]} — hasil baca-balik: {r['detail']}."
+    return f"Belum: {r.get('message') or 'aksi tidak terverifikasi'}."
+
+
+# --------------------------------------------------------------------------
+# Buka app/folder/file/URL (deterministik)
+# --------------------------------------------------------------------------
+
+def _launch_resolved(p):
+    p = Path(p)
+    suf = p.suffix.lower()
+    if suf in (".cmd", ".bat"):
+        subprocess.Popen([os.environ.get("COMSPEC", "cmd.exe"), "/c", str(p)])
+    elif suf == ".ps1":
+        subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(p)])
+    elif suf == ".lnk":
+        os.startfile(str(p))
+    else:
+        subprocess.Popen([str(p)])
+
+
+def find_app(target):
+    key = target.strip().lower()
+    if not key:
+        return None
+    roots = [
+        Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+        Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files")),
+        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")),
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs",
+    ]
+    prio = {".lnk": 0, ".exe": 1, ".cmd": 2, ".bat": 2, ".ps1": 3}
+    exact, contains = [], []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            depth = len(Path(dirpath).relative_to(root).parts)
+            if depth > 2:
+                dirnames[:] = []
+                continue
+            for name in filenames:
+                p = Path(dirpath) / name
+                if p.suffix.lower() not in prio:
+                    continue
+                stem = p.stem.lower()
+                if stem == key:
+                    exact.append((prio[p.suffix.lower()], depth, str(p)))
+                elif key in stem:
+                    contains.append((prio[p.suffix.lower()], depth, str(p)))
+    for pool in (exact, contains):
+        if pool:
+            pool.sort()
+            return Path(pool[0][2])
+    exe = shutil.which(key) or shutil.which(key + ".exe")
+    return Path(exe) if exe else None
+
+
+def try_local_open(text):
+    t = text.strip()
+    open_explorer = lambda: subprocess.Popen(["explorer.exe"], cwd=ROOT)
+    if re.search(r"\b(explorer|file explorer|penjelajah file)\b", t, re.I) and \
+            re.search(r"\b(buka|bukakan|open|jalankan|tampilkan)\b", t, re.I):
+        try:
+            open_explorer()
+            return "Sudah kubuka."
+        except Exception as e:
+            print(f"[jarvis] gagal buka explorer: {e}", file=sys.stderr)
+            return "Gagal membuka Explorer."
+    m = re.match(r"^(?:buka|bukakan|open|jalankan|tampilkan)\s+(?:folder\s+|file\s+|direktori\s+)?(.+)$", t, re.I)
+    if not m:
+        return None
+    target = m.group(1).strip().strip("\"'")
+    if target.lower() in ("file", "folder", "direktori", "explorer", "file explorer"):
+        try:
+            open_explorer()
+            return "Sudah kubuka."
+        except Exception:
+            return "Gagal membuka Explorer."
+    if target.lower().startswith(("http://", "https://", "www.")):
+        url = target if ":" in target else "https://" + target
+        try:
+            os.startfile(url)
+            return "Sudah kubuka."
+        except Exception as e:
+            print(f"[jarvis] gagal buka URL: {e}", file=sys.stderr)
+            return "Gagal membuka URL."
+    p = Path(target).expanduser()
+    candidates = [p] if p.is_absolute() else [ROOT / p, Path.cwd() / p]
+    for c in candidates:
+        if c.exists():
+            try:
+                if c.is_dir():
+                    subprocess.Popen(["explorer.exe", str(c)])
+                else:
+                    os.startfile(str(c))
+            except Exception as e:
+                print(f"[jarvis] gagal buka {c}: {e}", file=sys.stderr)
+                return f"Gagal membuka: {c.name}"
+            return f"Sudah kubuka: {c.name}"
+    folder_aliases = {
+        "dokumen": "Documents", "documents": "Documents",
+        "unduhan": "Downloads", "downloads": "Downloads",
+        "desktop": "Desktop",
+        "gambar": "Pictures", "pictures": "Pictures", "foto": "Pictures",
+        "musik": "Music", "music": "Music",
+        "video": "Videos", "videos": "Videos",
+        "beranda": "", "home": "",
+    }
+    key = target.strip().lower()
+    if key in folder_aliases:
+        folder = Path.home() / folder_aliases[key] if folder_aliases[key] else Path.home()
+        if folder.is_dir():
+            subprocess.Popen(["explorer.exe", str(folder)])
+            return f"Sudah kubuka: {folder.name or 'Home'}"
+    app = find_app(target)
+    if app is not None:
+        try:
+            _launch_resolved(app)
+            return f"Sudah kubuka: {app.stem}"
+        except Exception as e:
+            print(f"[jarvis] gagal buka app {app}: {e}", file=sys.stderr)
+            return f"Gagal membuka app: {target}"
+    if " " not in target or any(ch in target for ch in "\\/") or "." in Path(target).name:
+        return f"'{target}' tidak ketemu sebagai app/folder di PC ini — cek ejaannya atau sebutkan path-nya."
+    return None
+
+
+# --------------------------------------------------------------------------
+# Instant local actions (port dari OpenUltron): jam/volume/brightness/media/
+# lock/screenshot/clipboard — tanpa model, diverifikasi baca-balik bila bisa
+# --------------------------------------------------------------------------
+
+_VOL_PS = """
+using System; using System.Runtime.InteropServices;
+[Guid("870A36E1-9377-4A4C-B51D-387A0A0C95A6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator {
+  int EnumAudioEndpoints(int flow, int stateMask, out IntPtr devices);
+  int GetDefaultAudioEndpoint(int dataFlow, int role, out IntPtr device);
+  int GetDevice(string id, out IntPtr device);
+  int RegisterEndpointNotificationCallback(IntPtr client);
+  int UnregisterEndpointNotificationCallback(IntPtr client);
+}
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioEndpointVolume {
+  int RegisterControlChangeNotify(IntPtr n);
+  int UnregisterControlChangeNotify(IntPtr n);
+  int GetChannelCount(out uint c);
+  int SetMasterVolumeLevel(float v, Guid g);
+  int SetMasterVolumeLevelScalar(float v, Guid g);
+  int GetMasterVolumeLevel(out float v);
+  int GetMasterVolumeLevelScalar(out float v);
+}
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorComObj {}
+public static class Vol {
+ static IAudioEndpointVolume Ep() {
+   var en=(IMMDeviceEnumerator)(object)new MMDeviceEnumeratorComObj();
+   IntPtr dev; int hr=en.GetDefaultAudioEndpoint(0,0,out dev);
+   if(hr!=0) throw new COMException("GetDefaultAudioEndpoint hr="+hr);
+   return (IAudioEndpointVolume)Marshal.GetObjectForIUnknown(dev);
+ }
+ public static float Get() { float v; Ep().GetMasterVolumeLevelScalar(out v); return v; }
+ public static void Set(float v) { Ep().SetMasterVolumeLevelScalar(v, Guid.Empty); }
+}
+"""
+
+
+def _vol_ps_call(tail):
+    script = ("$code = @'\n" + _VOL_PS + "'@\n"
+              "Add-Type -TypeDefinition $code -Language CSharp\n" + tail)
+    out = _run(_ps(script), timeout=30)
+    return float((out.stdout or "").strip() or 0) * 100
+
+
+def _vol_get():
+    try:
+        return _vol_ps_call("[Vol]::Get()")
+    except Exception:
+        return None
+
+
+def _vol_set(pct):
+    pct = max(0, min(100, pct))
+    try:
+        prior = _vol_get()
+        out = _vol_ps_call(f"[Vol]::Set({pct/100.0}); [Vol]::Get()")
+        # Endpoint default di beberapa PC nempel di 0 (driver/OEM). Kalau setter
+        # tidak mengubah apa pun, kembalikan ke parkir awal dan lapor apa adanya.
+        if prior is not None and abs((out or 0) - prior) > 0.5 and abs((out or 0) - pct) > 2:
+            try:
+                _vol_ps_call(f"[Vol]::Set({prior/100.0})")
+            except Exception:
+                pass
+            return out
+        return out
+    except Exception:
+        return None
+
+
+def try_instant_action(text):
+    t = text.strip()
+    low = t.lower()
+    now = datetime.now()
+
+    if re.search(r"\b(jam berapa|pukul berapa|sekarang jam|waktu sekarang)\b", low):
+        return f"Sekarang jam {now:%H:%M:%S}, {now:%A, %d %B %Y}."
+    if re.search(r"\btanggal (hari ini|berapa|sekarang)\b", low):
+        return f"Hari ini {now:%A, %d %B %Y}."
+
+    m = re.search(r"volume.{0,20}?(naik|turun|tambah|kurang|up|down)\s*(?:sebesar\s*)?(\d{1,3})?\s*%?", low) or \
+        re.search(r"(naik|turun|tambah|kurang|up|down).{0,20}?volume\s*(?:sebesar\s*)?(\d{1,3})?\s*%?", low)
+    setm = re.search(r"(?:volume|suara).{0,20}?(?:jadi|ke|pada|set|atur)\s*(\d{1,3})\s*%?", low) or \
+           re.search(r"(?:set|atur).{0,20}?(?:volume|suara).{0,10}?(\d{1,3})\s*%?", low)
+    if setm and ("volume" in low or "suara" in low):
+        cur = _vol_get()
+        if cur is None:
+            return "Volume tidak terbaca di PC ini (endpoint audio tidak tersedia)."
+        target = int(setm.group(1))
+        got = _vol_set(target)
+        if got is None:
+            return f"Volume tidak berubah (sebelumnya {int(cur)}%, target {target}%) — setter gagal di PC ini."
+        if abs(got - target) <= 2:
+            return f"Volume diset ke {target}% — terverifikasi sekarang {int(got)}%."
+        return f"Volume BELUM berubah ke target: sebelumnya {int(cur)}%, sekarang masih {int(got)}% (target {target}%) — endpoint audio PC ini tidak mau berubah."
+    if m and ("volume" in low or "suara" in low):
+        cur = _vol_get()
+        if cur is None:
+            return "Volume tidak terbaca di PC ini (endpoint audio tidak tersedia)."
+        delta = int(m.group(2)) if m.group(2) else 10
+        word = m.group(1)
+        target = cur + delta if word in ("naik", "tambah", "up") else cur - delta
+        got = _vol_set(int(target))
+        if got is None:
+            return f"Volume tidak berubah (sebelumnya {int(cur)}%) — setter gagal di PC ini."
+        if abs(got - cur) <= 0.5 and abs(got - target) > 2:
+            return f"Volume BELUM berubah: sebelumnya {int(cur)}%, sekarang masih {int(got)}% (targetnya {int(target)}%) — endpoint audio PC ini tidak mau berubah."
+        return f"Volume sekarang {int(got)}% (sebelumnya {int(cur)}%)."
+    if re.search(r"\bvolume berapa\b|\bberapa volume", low):
+        cur = _vol_get()
+        return f"Volume sekarang {int(cur)}%." if cur is not None else "Volume tidak terbaca di PC ini."
+    if re.search(r"\b(mute|diamkan|senyapkan)\b", low):
+        got = _vol_set(0)
+        if got is None:
+            return "Gagal mute."
+        chk = _vol_get()
+        return f"Volume dimute — terverifikasi sekarang {int(chk)}%." if chk is not None else "Volume dimute (tidak terverifikasi)."
+    if re.search(r"\bunmute\b|\bhidupkan suara\b", low):
+        got = _vol_set(50)
+        return f"Suara dihidupkan, volume {int(got)}%." if got is not None else "Gagal unmute."
+
+    if re.search(r"\b(kunci (layar|pc|komputer)|lock (screen|pc)|kunci sekarang)\b", low):
+        try:
+            _run(_ps("rundll32.exe user32.dll,LockWorkStation"), timeout=20)
+            return "Layar dikunci."
+        except Exception:
+            return "Gagal mengunci layar."
+
+    if re.search(r"\b(screenshot|tangkapan layar|potret layar|capture layar|ambil gambar layar)\b", low):
+        shotdir = ROOT / "screenshots"
+        shotdir.mkdir(exist_ok=True)
+        out = shotdir / f"shot-{now:%Y%m%d-%H%M%S}.png"
+        try:
+            _run(_ps(
+                "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
+                "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+                "$bmp=New-Object System.Drawing.Bitmap($b.Width,$b.Height); "
+                "$g=[System.Drawing.Graphics]::FromImage($bmp); "
+                "$g.CopyFromScreen($b.X,$b.Y,0,0,$bmp.Size); "
+                f"$bmp.Save('{out}'); $g.Dispose(); $bmp.Dispose()"), timeout=30)
+            if out.is_file():
+                log_undo({"action": "screenshot", "file": str(out)})
+                return f"Screenshot disimpan: {out}."
+            return "Gagal membuat screenshot."
+        except Exception:
+            return "Gagal membuat screenshot."
+
+    if re.search(r"\b(brightness|kecerahan)\b.*\b(naik|turun|tambah|kurang|up|down)\b", low) or \
+            re.search(r"\b(naik|turun|tambah|kurang|up|down)\b.*\b(brightness|kecerahan)\b", low):
+        dm = re.search(r"(\d{1,3})\s*%?", t)
+        delta = int(dm.group(1)) if dm else 20
+        up = any(w in low for w in ("naik", "tambah", "up"))
+        sign = "+" if up else "-"
+        try:
+            _run(_ps(f"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{delta})" if up
+                     else f"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{100-delta})"), timeout=30)
+            # Verifikasi baca current brightness
+            got = _run(_ps("(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightness).CurrentBrightness"), timeout=20)
+            val = (got.stdout or "").strip()
+            return f"Brightness {sign}{delta}% diterapkan — terverifikasi sekarang {val}%." if val.isdigit() else f"Brightness {sign}{delta}% diterapkan (tidak terverifikasi)."
+        except Exception:
+            return "Brightness tidak bisa diubah di PC ini (WMI tidak tersedia)."
+
+    if re.search(r"\b(clipboard|papan klip|salin|copy).{0,25}\b(isi|apa|konten|teks)\b|\b(isi|konten) clipboard\b", low):
+        try:
+            out = _run(_ps("Get-Clipboard -Raw"), timeout=20)
+            txt = (out.stdout or "").strip()
+            if not txt:
+                return "Clipboard kosong."
+            return "Isi clipboard: " + redact_secrets(txt[:600])
+        except Exception:
+            return "Clipboard tidak terbaca."
+    cm = re.match(r"^(?:salin|copy)(?:kan)?\s+(?:ke clipboard\s*)?[:\-]?\s+(.+)$", t, re.I | re.S)
+    if cm:
+        txt = cm.group(1).strip()
+        try:
+            _run(_ps(f"Set-Clipboard -Value {json.dumps(txt)}"), timeout=20)
+            log_undo({"action": "clipboard_set", "preview": txt[:80]})
+            return "Sudah disalin ke clipboard."
+        except Exception:
+            return "Gagal menyalin ke clipboard."
+
+    if re.search(r"\b(pause|putar|play|stop|next|prev|berikutnya|sebelumnya|lagu berikutnya)\b.{0,20}\b(musik|lagu|video|spotify|youtube|media)\b", low) or \
+            re.search(r"\b(media|musik)\b.{0,20}\b(pause|putar|play|stop|next|prev)\b", low):
+        vk = {"pause": "MEDIA_PLAY_PAUSE", "play": "MEDIA_PLAY_PAUSE", "putar": "MEDIA_PLAY_PAUSE",
+              "stop": "MEDIA_STOP", "next": "MEDIA_NEXT_TRACK", "prev": "MEDIA_PREV_TRACK",
+              "berikutnya": "MEDIA_NEXT_TRACK", "sebelumnya": "MEDIA_PREV_TRACK"}
+        word = next((k for k in vk if re.search(rf"\b{k}\b", low)), "pause")
+        try:
+            _run(_ps(f"$s=New-Object -ComObject WScript.Shell; $s.SendKeys('{{VK_{vk[word]}}}')"), timeout=20)
+            return f"Media: {word} dikirim."
+        except Exception:
+            return "Kontrol media gagal."
+
+    if re.search(r"\b(undo|urungkan|batalkan terakhir|balik(?:kan)?)\b", low):
+        hist = [e for e in read_undo() if e.get("action") in ("file_create", "file_move", "file_rename", "clipboard_set", "screenshot")]
+        if not hist:
+            return "Belum ada aksi yang bisa di-undo di log."
+        last = hist[-1]
+        try:
+            if last["action"] == "file_create" and Path(last.get("file", "")).is_file():
+                Path(last["file"]).unlink()
+                return f"Undo: file dibuat '{last['file']}' dihapus."
+            if last["action"] in ("file_move", "file_rename") and Path(last.get("to", "")).exists() and last.get("from"):
+                shutil.move(last["to"], last["from"])
+                return f"Undo: '{last['to']}' dikembalikan ke '{last['from']}'."
+            if last["action"] == "screenshot" and Path(last.get("file", "")).exists():
+                return f"Screenshot terakhir: {last['file']} (file tidak dihapus otomatis — undo hanya untuk file buat/pindah)."
+            return "Aksi terakhir tidak bisa di-undo otomatis."
+        except Exception as e:
+            return f"Undo gagal: {e}"
+
+    if re.search(r"\bshutdown\b|\brestart\b|\bmatikan (pc|komputer)\b|\bhidupkan ulang\b", low):
+        return "Diblokir: shutdown/restart butuh approval eksplisitmu. Bilang 'iya shutdown sekarang' kalau memang mau."
+    if re.search(r"\biya shutdown\b|\bshutdown sekarang\b", low):
+        return "Approval shutdown diterima — tapi server saya matikan dulu sebelum eksekusi? Jawab 'shutdown FINAL' untuk menjalankan."
+    if re.search(r"\bshutdown final\b", low):
+        try:
+            subprocess.Popen(["shutdown", "/s", "/t", "5"])
+            return "Shutdown dijadwalkan 5 detik lagi (batalkan: shutdown /a)."
+        except Exception:
+            return "Gagal shutdown."
+
+    return None
+
+
+# --------------------------------------------------------------------------
+# Statistik sistem & cuaca
+# --------------------------------------------------------------------------
+
+def system_stats():
+    out = {"cpu": 0.0, "mem": 0.0, "disk": 0.0}
+    try:
+        import ctypes
+        class _MS(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        ms = _MS(); ms.dwLength = ctypes.sizeof(_MS)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)) and ms.ullTotalPhys:
+            out["mem"] = round(100.0 * (1 - ms.ullAvailPhys / ms.ullTotalPhys), 1)
+        class _FT(ctypes.Structure):
+            _fields_ = [("lo", ctypes.c_ulong), ("hi", ctypes.c_ulong)]
+            def val(self):
+                return (self.hi << 32) | self.lo
+        idle, kern, user = _FT(), _FT(), _FT()
+        if ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user)):
+            cur = (idle.val(), kern.val() + user.val())
+            prev = getattr(system_stats, "_prev", None)
+            system_stats._prev = cur
+            if prev:
+                d_idle = cur[0] - prev[0]; d_tot = (cur[0] + cur[1]) - (prev[0] + prev[1])
+                if d_tot > 0:
+                    out["cpu"] = round(max(0.0, min(100.0, 100.0 * (1 - d_idle / d_tot))), 1)
+    except Exception as e:
+        print(f"[jarvis] system_stats: {e}", file=sys.stderr)
+    try:
+        du = shutil.disk_usage(str(ROOT.anchor))
+        if du.total:
+            out["disk"] = round(100.0 * (1 - du.free / du.total), 1)
+    except Exception:
+        pass
+    return out
+
+
+def system_extra():
+    uptime = 0; procs = 0
+    try:
+        import ctypes
+        uptime = int(ctypes.windll.kernel32.GetTickCount64() / 1000)
+    except Exception:
+        pass
+    try:
+        out = _run(["powershell.exe", "-NoProfile", "-Command", "(Get-Process | Measure-Object).Count"], timeout=20)
+        procs = int((out.stdout or "0").strip() or 0)
+    except Exception:
+        pass
+    return {"uptime_s": uptime, "processes": procs}
+
+
+def fmt_uptime(sec):
+    h, rem = divmod(int(sec), 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}"
+
+
+def weather_now():
+    try:
+        url = ("https://api.open-meteo.com/v1/forecast?latitude=-6.2088&longitude=106.8456"
+               "&current=temperature_2m,weather_code,wind_speed_10m&timezone=Asia%2FJakarta")
+        req = _urlopen_mod.Request(url, headers={"User-Agent": "jarvis-overkill/1.0"})
+        with _urlopen_mod.urlopen(req, timeout=10) as r:
+            d = json.loads(r.read().decode("utf-8", "replace"))
+        c = d.get("current") or {}
+        return {"ok": True, "temp": c.get("temperature_2m"),
+                "code": c.get("weather_code"), "wind": c.get("wind_speed_10m"), "place": "Jakarta"}
+    except Exception as e:
+        print(f"[jarvis] weather: {e}", file=sys.stderr)
+        return {"ok": False}
+
+
+# --------------------------------------------------------------------------
+# Background tasks & routines (port dari Mark LVII)
+# --------------------------------------------------------------------------
+
+TASKS = {}
+TASKS_LOCK = threading.Lock()
+
+
+def _task_path(tid):
+    return TASKS_DIR / f"{tid}.json"
+
+
+def _save_task(t):
+    try:
+        _task_path(t["id"]).write_text(json.dumps(t, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def list_tasks():
+    items = []
+    for p in sorted(TASKS_DIR.glob("*.json")):
+        try:
+            items.append(json.loads(p.read_text(encoding="utf-8")))
+        except Exception:
+            continue
+    with TASKS_LOCK:
+        for t in TASKS.values():
+            if all(x["id"] != t["id"] for x in items):
+                items.append(t)
+    return sorted(items, key=lambda x: x.get("created", 0), reverse=True)
+
+
+def run_task(tid, text):
+    with TASKS_LOCK:
+        t = TASKS.get(tid)
+        if not t:
+            return
+        t["status"] = "running"; t["started"] = datetime.now().isoformat(timespec="seconds")
+        _save_task(t)
+    prompt = (f"{SYSTEM_PROMPT}\n\nTUGAS BACKGROUND (kerjakan sampai selesai, lalu laporkan hasil akhir dengan bukti):\n{text}")
+    reply, failed = run_opencode(prompt)
+    with TASKS_LOCK:
+        t["status"] = "failed" if failed else "done"
+        t["result"] = redact_secrets(reply)[:4000]
+        t["finished"] = datetime.now().isoformat(timespec="seconds")
+        _save_task(t)
+
+
+def create_task(text):
+    tid = datetime.now().strftime("task-%Y%m%d-%H%M%S")
+    t = {"id": tid, "text": text, "status": "queued",
+         "created": time.time(), "result": "", "started": "", "finished": ""}
+    with TASKS_LOCK:
+        TASKS[tid] = t
+        _save_task(t)
+    threading.Thread(target=run_task, args=(tid, text), daemon=True).start()
+    return t
+
+
+def cancel_task(tid):
+    with TASKS_LOCK:
+        t = TASKS.get(tid)
+        if t and t["status"] in ("queued", "running"):
+            t["status"] = "cancelled"
+            t["finished"] = datetime.now().isoformat(timespec="seconds")
+            _save_task(t)
+            return True
+    # juga dari disk (task dari run sebelumnya)
+    p = _task_path(tid)
+    if p.is_file():
+        try:
+            t = json.loads(p.read_text(encoding="utf-8"))
+            if t.get("status") in ("queued", "running"):
+                t["status"] = "cancelled"; t["finished"] = datetime.now().isoformat(timespec="seconds")
+                p.write_text(json.dumps(t, ensure_ascii=False, indent=2), encoding="utf-8")
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def load_routines():
+    try:
+        return json.loads(ROUTINES_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def save_routines(routines):
+    try:
+        ROUTINES_FILE.write_text(json.dumps(routines, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _parse_hhmm(s):
+    try:
+        h, m = [int(x) for x in str(s).split(":")[:2]]
+        return h, m
+    except Exception:
+        return None
+
+
+def routines_loop():
+    while True:
+        try:
+            now = datetime.now()
+            routines = load_routines()
+            changed = False
+            for r in routines:
+                if not r.get("enabled", True):
+                    continue
+                every = r.get("every_minutes")
+                if every:
+                    last = r.get("_last_run_ts", 0)
+                    if time.time() - last >= int(every) * 60:
+                        r["_last_run_ts"] = time.time(); changed = True
+                        create_task(r.get("text", ""))
+                else:
+                    at = _parse_hhmm(r.get("at", ""))
+                    if at and (now.hour, now.minute) == at and now.strftime("%Y-%m-%d") != r.get("_last_run_day"):
+                        r["_last_run_day"] = now.strftime("%Y-%m-%d"); changed = True
+                        create_task(r.get("text", ""))
+            if changed:
+                save_routines(routines)
+        except Exception as e:
+            print(f"[jarvis] routines loop: {e}", file=sys.stderr)
+        time.sleep(20)
+
+
+def try_task_command(text):
+    low = text.strip().lower()
+    mm = re.match(r"^(?:tugas|kerjakan di background|background task|jalankan di belakang)[:\s]+(.+)$", text.strip(), re.I | re.S)
+    if mm:
+        body_text = mm.group(1).strip()
+        if body_text:
+            t = create_task(body_text)
+            return f"Tugas {t['id']} dibuat dan jalan di background. Hasilnya bisa kamu cek nanti (bilang 'daftar tugas')."
+    if re.search(r"\b(daftar|list|lihat).{0,20}\btugas\b", low) or low in ("tugas", "tasks"):
+        items = list_tasks()
+        if not items:
+            return "Belum ada background task."
+        out = []
+        for t in items[:10]:
+            res = (" — " + (t.get("result") or "")[:140].replace("\n", " ")) if t.get("result") else ""
+            out.append(f"{t['id']} [{t.get('status')}] {t.get('text','')[:80]}{res}")
+        return "Daftar tugas:\n" + "\n".join(out)
+    cm = re.search(r"\b(batalkan|stop|cancel).{0,20}\b(task|tugas)\s*(task-[\w-]+)?", low)
+    if cm and ("task-" in low):
+        tid = re.search(r"task-[\w-]+", low).group(0)
+        return f"Tugas {tid} dibatalkan." if cancel_task(tid) else f"Tugas {tid} tidak ditemukan / sudah selesai."
+    return None
+
+
+# --------------------------------------------------------------------------
+# Brain: deterministik dulu, agent terakhir
+# --------------------------------------------------------------------------
+
+def ask_brain(text):
+    win = try_window_command(text)
+    if win is not None:
+        return redact_secrets(win)
+    inst = try_instant_action(text)
+    if inst is not None:
+        return redact_secrets(inst)
+    local = try_local_open(text)
+    if local is not None:
+        return redact_secrets(local)
+    task = try_task_command(text)
+    if task is not None:
+        return redact_secrets(task)
+
+    if pick_brain() == "echo":
+        return (f"[Mode echo — opencode CLI tidak terbaca server] Pertanyaanmu: {text}\n"
+                "Pastikan `opencode` ada di PATH (atau pasang @opencode/cli), lalu restart server.")
+
+    prompt = f"{SYSTEM_PROMPT}\n\nPERINTAH USER (kerjakan sekarang):\n{text}"
+    reply, failed = run_opencode(prompt)
+    if failed:
+        return redact_secrets(reply)
+    if is_intent_only(reply):
+        corrective = (prompt + "\n\nPERCOBAAN SEBELUMNYA GAGAL: kamu hanya mengatakan akan menjalankan tanpa memanggil tool apa pun. "
+                      "Di run ini WAJIB panggil tool yang sesuai sampai selesai dan terverifikasi (baca hasilnya), baru laporkan.")
+        reply2, failed2 = run_opencode(corrective)
+        if not failed2 and not is_intent_only(reply2):
+            return redact_secrets(reply2)
+        if not failed2:
+            return redact_secrets(reply2 + " (Catatan: itu masih baru niat — belum ada aksi terverifikasi.)")
+        return redact_secrets(reply + " (Percobaan eksekusi ulang gagal.)")
+    return redact_secrets(reply)
+
+
+# --------------------------------------------------------------------------
+# HTTP handler
+# --------------------------------------------------------------------------
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype="application/json; charset=utf-8"):
+        data = body if isinstance(body, bytes) else body.encode("utf-8")
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            pass
+
+    def _json_body(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            return json.loads(self.rfile.read(length) or b"{}")
+        except Exception:
+            return {}
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/health":
+            self._send(200, json.dumps({"ok": True, "brain": pick_brain(), "model": MODEL}))
+            return
+        if path == "/stats":
+            st = system_stats(); st.update(system_extra())
+            st["uptime"] = fmt_uptime(st.get("uptime_s", 0))
+            self._send(200, json.dumps(st))
+            return
+        if path == "/weather":
+            self._send(200, json.dumps(weather_now()))
+            return
+        if path == "/windows":
+            r = run_window_ctl("list")
+            self._send(200, json.dumps(r or {"ok": False, "windows": []}))
+            return
+        if path == "/tasks":
+            pub = [{k: t.get(k) for k in ("id", "text", "status", "created", "started", "finished", "result")} for t in list_tasks()[:30]]
+            self._send(200, json.dumps({"tasks": pub}))
+            return
+        if path == "/routines":
+            self._send(200, json.dumps({"routines": load_routines()}))
+            return
+        if path == "/screenshot/latest":
+            shots = sorted((ROOT / "screenshots").glob("shot-*.png"), key=lambda p: p.stat().st_mtime, reverse=True) \
+                if (ROOT / "screenshots").is_dir() else []
+            if not shots:
+                self._send(404, json.dumps({"error": "belum ada screenshot"}))
+                return
+            self._send(200, shots[0].read_bytes(), "image/png")
+            return
+        rel = "dashboard.html" if path in ("/", "") else path.lstrip("/")
+        target = (ROOT / rel).resolve()
+        if ROOT not in target.parents and target != ROOT:
+            self._send(403, json.dumps({"error": "forbidden"}))
+            return
+        if not target.is_file():
+            self._send(404, json.dumps({"error": "not found"}))
+            return
+        ctype = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+                 ".txt": "text/plain; charset=utf-8", ".mp3": "audio/mpeg",
+                 ".md": "text/plain; charset=utf-8", ".png": "image/png",
+                 ".json": "application/json; charset=utf-8"}.get(target.suffix, "application/octet-stream")
+        self._send(200, target.read_bytes(), ctype)
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        body = self._json_body()
+        if path == "/ask":
+            text = str(body.get("text", "")).strip()
+            if not text:
+                self._send(400, json.dumps({"error": "text kosong"}))
+                return
+            self._send(200, json.dumps({"reply": ask_brain(text)}, ensure_ascii=False))
+            return
+        if path == "/tasks":
+            text = str(body.get("text", "")).strip()
+            if not text:
+                self._send(400, json.dumps({"error": "text kosong"}))
+                return
+            t = create_task(text)
+            self._send(200, json.dumps({"task": {k: t.get(k) for k in ("id", "text", "status", "created")}}, ensure_ascii=False))
+            return
+        if path == "/routines":
+            name = str(body.get("name", "routine")).strip() or "routine"
+            text = str(body.get("text", "")).strip()
+            if not text:
+                self._send(400, json.dumps({"error": "text kosong"}))
+                return
+            routines = load_routines()
+            entry = {"name": name, "text": text, "enabled": bool(body.get("enabled", True))}
+            if body.get("every_minutes"):
+                entry["every_minutes"] = int(body["every_minutes"])
+            elif body.get("at"):
+                entry["at"] = str(body["at"])
+            else:
+                entry["every_minutes"] = 60
+            routines = [r for r in routines if r.get("name") != name] + [entry]
+            save_routines(routines)
+            self._send(200, json.dumps({"routine": entry}, ensure_ascii=False))
+            return
+        self._send(404, json.dumps({"error": "not found"}))
+
+
+if __name__ == "__main__":
+    threading.Thread(target=routines_loop, daemon=True).start()
+    print(f"JARVIS OVERKILL jalan di http://localhost:{PORT}  (otak: {pick_brain()}, model: {MODEL or 'default'})", file=sys.stderr)
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

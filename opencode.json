@@ -1,0 +1,152 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "gmail": {
+        "type": "remote",
+        "url": "https://gmailmcp.googleapis.com/mcp/v1",
+        "oauth": {
+          "client_id": "{env:GOOGLE_MCP_CLIENT_ID}",
+          "client_secret": "{env:GOOGLE_MCP_CLIENT_SECRET}"
+        }
+      },
+      "google-calendar": {
+        "type": "remote",
+        "url": "https://calendarmcp.googleapis.com/mcp/v1",
+        "oauth": {
+          "client_id": "{env:GOOGLE_MCP_CLIENT_ID}",
+          "client_secret": "{env:GOOGLE_MCP_CLIENT_SECRET}"
+        }
+      },
+      "google-drive": {
+        "type": "remote",
+        "url": "https://drivemcp.googleapis.com/mcp/v1",
+        "disabled": true,
+        "oauth": {
+          "client_id": "{env:GOOGLE_MCP_CLIENT_ID}",
+          "client_secret": "{env:GOOGLE_MCP_CLIENT_SECRET}"
+        }
+      },
+      "google-docs": {
+        "type": "remote",
+        "url": "https://docsmcp.googleapis.com/mcp/v1",
+        "disabled": true,
+        "oauth": {
+          "client_id": "{env:GOOGLE_MCP_CLIENT_ID}",
+          "client_secret": "{env:GOOGLE_MCP_CLIENT_SECRET}"
+        }
+      },
+      "google-sheets": {
+        "type": "remote",
+        "url": "https://sheetsmcp.googleapis.com/mcp/v1",
+        "disabled": true,
+        "oauth": {
+          "client_id": "{env:GOOGLE_MCP_CLIENT_ID}",
+          "client_secret": "{env:GOOGLE_MCP_CLIENT_SECRET}"
+        }
+      },
+      "google-slides": {
+        "type": "remote",
+        "url": "https://slidesmcp.googleapis.com/mcp/v1",
+        "disabled": true,
+        "oauth": {
+          "client_id": "{env:GOOGLE_MCP_CLIENT_ID}",
+          "client_secret": "{env:GOOGLE_MCP_CLIENT_SECRET}"
+        }
+      },
+      "google-chat": {
+        "type": "remote",
+        "url": "https://chatmcp.googleapis.com/mcp/v1",
+        "disabled": true,
+        "oauth": {
+          "client_id": "{env:GOOGLE_MCP_CLIENT_ID}",
+          "client_secret": "{env:GOOGLE_MCP_CLIENT_SECRET}"
+        }
+      },
+      "google-tasks": {
+        "type": "remote",
+        "url": "https://tasksmcp.googleapis.com/mcp/v1",
+        "disabled": true,
+        "oauth": {
+          "client_id": "{env:GOOGLE_MCP_CLIENT_ID}",
+          "client_secret": "{env:GOOGLE_MCP_CLIENT_SECRET}"
+        }
+      },
+      "google-people": {
+        "type": "remote",
+        "url": "https://people.googleapis.com/mcp/v1",
+        "disabled": true,
+        "oauth": {
+          "client_id": "{env:GOOGLE_MCP_CLIENT_ID}",
+          "client_secret": "{env:GOOGLE_MCP_CLIENT_SECRET}"
+        }
+      },
+      "notion": {
+        "type": "remote",
+        "url": "https://mcp.notion.com/mcp",
+        "disabled": true,
+        "oauth": {}
+      },
+      "revenuecat": {
+        "type": "remote",
+        "url": "https://mcp.revenuecat.ai/mcp",
+        "disabled": true,
+        "oauth": {}
+      },
+      "metricool": {
+        "type": "remote",
+        "url": "https://ai.metricool.com/mcp",
+        "disabled": true,
+        "oauth": {}
+      },
+      "buffer": {
+        "type": "remote",
+        "url": "https://mcp.buffer.com/mcp",
+        "disabled": true,
+        "oauth": {}
+      },
+      "meta-ads": {
+        "type": "remote",
+        "url": "https://mcp.facebook.com/ads",
+        "disabled": true,
+        "oauth": {}
+      },
+      "fish-audio": {
+        "type": "local",
+        "command": ["npx", "-y", "@alanse/fish-audio-mcp-server"],
+        "environment": {
+          "FISH_API_KEY": "{env:FISH_API_KEY}"
+        },
+        "disabled": true
+      },
+      "figma": {
+        "type": "remote",
+        "url": "https://mcp.figma.com/mcp",
+        "disabled": true
+      },
+      "canva": {
+        "type": "remote",
+        "url": "https://mcp.canva.com/mcp",
+        "disabled": true
+      },
+      "drawio": {
+        "type": "local",
+        "command": ["cmd.exe", "/c", "npx", "-y", "@drawio/mcp"],
+        "disabled": true
+      },
+      "robloxstudio": {
+        "type": "local",
+        "command": ["cmd.exe", "/c", "%USERPROFILE%\\.config\\opencode\\roblox-studio-mcp.cmd"],
+        "disabled": true
+      },
+      "github": {
+        "type": "local",
+        "command": ["npx", "-y", "@modelcontextprotocol/server-github"],
+        "environment": {
+          "GITHUB_PERSONAL_ACCESS_TOKEN": "{env:GITHUB_PERSONAL_ACCESS_TOKEN}"
+        },
+        "disabled": true
+      }
+    }
+  }
+}

@@ -1,0 +1,30 @@
+# Secrets & credentials — JANGAN PERNAH commit
+*.env
+.env.*
+!*.env.example
+cloud-keys.env
+config/api_keys.json
+token.json
+credentials.json
+*token*.json
+.opencode/auth.json
+mcp-auth.json
+
+# Runtime/OS
+__pycache__/
+*.pyc
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Local state Jarvis
+jarvis_brief.mp3
+kerjaan/
+screenshots/
+projects/
+!projects/README.md
+logs/
+tasks/
+undo.jsonl
+routines.json
+opencode.db*

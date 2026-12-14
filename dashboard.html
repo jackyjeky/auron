@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J.A.R.V.I.S — Voice Core</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root{ --ac:#38bdf8; --amber:#ffb347; --green:#3dff8e; --bg:#05080e;
+         --panel:rgba(10,16,26,.72); --line:rgba(56,189,248,.28); }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:#cfe9f7;font-family:"Share Tech Mono",monospace;overflow:hidden}
+  #scene{position:fixed;inset:0;width:100%;height:100%}
+  .vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 42%,rgba(0,0,0,.7) 100%)}
+  .hud{position:fixed;font-size:13px;line-height:1.55;z-index:2}
+  .dim{opacity:.6}
+  .hidden{display:none !important}
+
+  /* ===== Kiri atas: jam melayang tanpa kotak ===== */
+  #brand{top:18px;left:24px}
+  #brand h1{font-family:Orbitron,sans-serif;font-size:23px;margin:0;letter-spacing:.32em;color:#eaf6fe;font-weight:700}
+  #brand .sub{font-size:10px;letter-spacing:.3em;color:var(--ac);opacity:.85;margin-top:2px}
+  #bigClock{font-family:Orbitron,sans-serif;font-size:54px;font-weight:500;color:#eaf6fe;line-height:1.05;margin-top:12px}
+  #dateLine{font-size:12px;color:var(--ac);letter-spacing:.12em}
+  #greeting{font-size:12px;opacity:.85;margin-top:2px}
+
+  /* ===== Metadata vertikal ===== */
+  #meta{left:24px;top:288px;font-size:12px;width:190px}
+  #meta .row{display:flex;margin:5px 0}
+  #meta .k{color:var(--ac);letter-spacing:.15em;width:46px;opacity:.9}
+  #meta .v{color:#eaf6fe}
+  #chip{margin-top:14px;border:1px solid var(--amber);color:var(--amber);padding:6px 10px;border-radius:3px;
+    font-size:10.5px;background:rgba(30,18,0,.55);line-height:1.5}
+
+  /* ===== Voice Core tengah ===== */
+  #coreWrap{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);text-align:center;z-index:3}
+  #coreBtn{width:340px;height:340px;border-radius:50%;border:0;background:transparent;cursor:pointer;padding:0;display:block;margin:0 auto}
+  #coreBtn canvas{width:340px;height:340px;display:block}
+  #coreBtn:focus-visible{outline:2px solid var(--ac);outline-offset:6px}
+  #coreState{font-family:Orbitron,sans-serif;font-size:22px;color:#eaf6fe;letter-spacing:.14em;margin-top:4px}
+  #coreHint{font-size:12px;color:var(--ac);opacity:.9;margin-top:3px}
+  #tryRow{margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;max-width:560px}
+  .tryBtn{background:var(--panel);color:#cfe9f7;border:1px solid var(--line);border-radius:999px;
+    padding:7px 14px;font-family:inherit;font-size:12px;cursor:pointer}
+  .tryBtn:hover{border-color:var(--ac);color:#fff}
+
+  /* ===== Kanan: panel instrumen ===== */
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:13px 16px}
+  .card h3{margin:0 0 7px;font-size:10px;letter-spacing:.25em;color:var(--ac);font-weight:normal}
+  #sysPanel{right:20px;top:16px;width:242px}
+  .statRow{display:flex;justify-content:space-between;align-items:baseline;padding:5px 0;border-bottom:1px dashed rgba(56,189,248,.12)}
+  .statRow:last-child{border-bottom:0}
+  .statRow .k{font-size:11px;letter-spacing:.15em;opacity:.75}
+  .statRow .v{font-family:Orbitron,sans-serif;font-size:16px;color:#eaf6fe}
+  .statRow .v.warn{color:var(--amber)}
+  .miniBar{height:4px;background:rgba(56,189,248,.15);border-radius:2px;margin:2px 0 3px;overflow:hidden}
+  .miniBar i{display:block;height:100%;background:var(--ac);border-radius:2px;transition:width .8s}
+  .miniBar i.warn{background:var(--amber)}
+
+  #connPanel{right:20px;top:300px;width:242px;max-height:26vh;overflow:auto}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--amber)}
+  .dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+  .dot.off{background:var(--amber);animation:blink 1.2s steps(2) infinite}
+  @keyframes blink{50%{opacity:.25}}
+  #connPanel .crow{font-size:12px;margin:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  #weatherCard{right:20px;bottom:100px;width:242px;z-index:3}
+
+  /* ===== Tasks & Routines (drawer tengah) ===== */
+  #taskPanel{left:50%;bottom:118px;transform:translateX(-50%);width:460px;max-height:38vh;overflow:auto;z-index:6}
+  #shotPanel{left:22px;bottom:118px;width:300px;z-index:6}
+  #shotPanel img{width:100%;border-radius:6px;border:1px solid var(--line);display:block}
+  #shotPanel .dim{font-size:11px;margin-top:5px}
+  .taskItem{border:1px solid var(--line);border-radius:6px;padding:7px 10px;margin:5px 0;font-size:12px;background:rgba(56,189,248,.05)}
+  .taskItem .st{float:right;color:var(--ac);letter-spacing:.1em;font-size:10px}
+  .taskItem .res{opacity:.85;margin-top:3px;white-space:pre-wrap}
+  #taskInput{width:100%;background:rgba(10,16,26,.85);color:#eaf6fe;border:1px solid var(--line);
+    border-radius:6px;padding:8px 10px;font-family:inherit;font-size:12px;outline:none;margin-bottom:6px}
+  #taskInput::placeholder{opacity:.55}
+  #wxBig{font-family:Orbitron,sans-serif;font-size:31px;color:#eaf6fe;line-height:1.1}
+  #wxDesc{color:var(--ac);font-size:12px;letter-spacing:.08em}
+
+  /* ===== Windows terbuka (drawer dari dock) ===== */
+  #winPanel{left:50%;bottom:118px;transform:translateX(-50%);width:340px;max-height:34vh;overflow:auto;z-index:6}
+  .winItem{display:block;width:100%;text-align:left;background:rgba(56,189,248,.07);color:#cfe9f7;
+    border:1px solid var(--line);border-radius:5px;padding:6px 9px;margin:4px 0;font-family:inherit;font-size:12px;cursor:pointer}
+  .winItem:hover{background:rgba(56,189,248,.18)}
+
+  /* ===== Panel LOOK ===== */
+  #lookPanel{left:50%;top:60px;transform:translateX(-50%);width:350px;z-index:6}
+  #lookPanel .row{margin:10px 0}
+  #lookPanel .lbl{font-size:10px;letter-spacing:.2em;color:var(--ac);margin-bottom:6px}
+  .sw{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer;margin-right:8px;padding:0}
+  .sw.active,.optBtn.active{border-color:#fff;box-shadow:0 0 0 1px var(--ac)}
+  .optBtn{background:transparent;color:#cfe9f7;border:1px solid var(--line);border-radius:999px;
+    padding:5px 11px;margin-right:6px;font-family:inherit;font-size:12px;cursor:pointer}
+  .optBtn:hover{border-color:var(--ac)}
+
+  #reply{position:fixed;left:50%;bottom:190px;transform:translateX(-50%);max-width:680px;width:82%;z-index:3;
+    text-align:center;font-size:15px;color:#eaf6fe;text-shadow:0 2px 12px #000}
+
+  /* ===== Dock ringkas + input ===== */
+  #dock{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);display:flex;gap:8px;z-index:4}
+  .dockBtn{background:var(--panel);color:#cfe9f7;border:1px solid var(--line);border-radius:999px;
+    padding:8px 14px;font-family:Orbitron,sans-serif;font-size:9.5px;letter-spacing:.12em;cursor:pointer}
+  .dockBtn:hover{border-color:var(--ac)}
+  .dockBtn.active{background:var(--ac);color:#04121d;border-color:var(--ac)}
+  #bottomBar{position:fixed;left:0;right:0;bottom:0;height:60px;z-index:3;
+    border-top:1px solid var(--line);background:rgba(5,9,16,.9);
+    display:flex;align-items:center;gap:12px;padding:0 16px}
+  button{font-family:Orbitron,sans-serif;letter-spacing:.12em;cursor:pointer;color:#04121d;background:var(--ac);border:0;border-radius:6px;padding:10px 18px}
+  button:disabled{opacity:.5;cursor:wait}
+  #micBtn{background:transparent;color:var(--ac);border:1px solid var(--ac)}
+  #askInput{flex:0 1 280px;background:rgba(10,16,26,.85);color:#eaf6fe;border:1px solid var(--line);
+    border-radius:6px;padding:9px 11px;font-family:inherit;font-size:13px;outline:none;min-width:110px}
+  #askInput::placeholder{opacity:.55}
+  #closer{font-size:11px;letter-spacing:.15em;white-space:nowrap;color:var(--ac);margin-left:auto}
+
+  @media (max-width:1150px){
+    #meta{display:none}
+  }
+  @media (max-width:820px){
+    #weatherCard{display:none}
+    #sysPanel{width:192px}
+    #connPanel{width:192px;top:252px}
+    #bigClock{font-size:36px}
+    #coreBtn,#coreBtn canvas{width:230px;height:230px}
+    #closer{display:none}
+  }
+  @media (max-width:560px){
+    #sysPanel,#connPanel{right:10px}
+    #sysPanel{top:10px;width:160px;padding:10px}
+    #connPanel{top:200px;width:160px;padding:10px}
+    #brand h1{font-size:17px}
+    #bigClock{font-size:27px}
+    #coreBtn,#coreBtn canvas{width:132px;height:132px}
+    #coreState{font-size:16px}
+    .tryBtn{font-size:11px;padding:6px 10px}
+    #askInput{flex-basis:100px}
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="Latar JARVIS"></canvas>
+<div class="vignette"></div>
+
+<!-- KIRI ATAS: jam melayang -->
+<div class="hud" id="brand">
+  <h1>J.A.R.V.I.S</h1>
+  <div class="sub">VOICE CORE · ONLINE</div>
+  <div id="bigClock">--:--:--</div>
+  <div id="dateLine"></div>
+  <div id="greeting"></div>
+</div>
+
+<!-- METADATA VERTIKAL -->
+<div class="hud" id="meta">
+  <div class="row"><span class="k">LOC</span><span class="v" id="metaLoc">JAKARTA · ID</span></div>
+  <div class="row"><span class="k">NET</span><span class="v">SECURE</span></div>
+  <div class="row"><span class="k">MODE</span><span class="v">SIAP PROYEK</span></div>
+  <div class="row"><span class="k">UP</span><span class="v" id="metaUptime">--:--:--</span></div>
+  <div id="chip"></div>
+</div>
+
+<!-- TENGAH: VOICE CORE -->
+<div id="coreWrap">
+  <button id="coreBtn" title="Klik untuk bicara" aria-label="Voice Core Jarvis — klik untuk bicara">
+    <canvas id="coreCanvas" width="680" height="680"></canvas>
+  </button>
+  <div id="coreState">Standby</div>
+  <div id="coreHint">Ketuk untuk bangun · atau ucapkan “Jarvis”</div>
+  <div id="tryRow">
+    <button class="tryBtn" data-q="Apa agenda saya hari ini?">“Agenda hari ini?”</button>
+    <button class="tryBtn" data-q="Sebutkan 3 email terakhir di inbox saya">“3 email terakhir?”</button>
+    <button class="tryBtn" data-q="Jalankan morning brief saya">“Morning brief”</button>
+    <button class="tryBtn" data-q="daftar window">“Window apa saja terbuka?”</button>
+  </div>
+</div>
+
+<!-- KANAN ATAS: STATUS SISTEM -->
+<div class="hud card" id="sysPanel">
+  <h3>SYSTEM STATUS</h3>
+  <div class="statRow"><span class="k">CPU LOAD</span><span class="v" id="statCpu">–</span></div>
+  <div class="miniBar"><i id="barCpu" style="width:0%"></i></div>
+  <div class="statRow"><span class="k">MEMORY</span><span class="v" id="statMem">–</span></div>
+  <div class="miniBar"><i id="barMem" style="width:0%"></i></div>
+  <div class="statRow"><span class="k">DISK</span><span class="v" id="statDisk">–</span></div>
+  <div class="miniBar"><i id="barDisk" style="width:0%"></i></div>
+  <div class="statRow"><span class="k">UPTIME</span><span class="v" id="statUptime">--:--:--</span></div>
+  <div class="statRow"><span class="k">PROCESSES</span><span class="v" id="statProcs">–</span></div>
+</div>
+
+<!-- KANAN: CONNECTED APPS -->
+<div class="hud card" id="connPanel">
+  <h3>CONNECTED APPS</h3>
+  <div id="connectors"></div>
+</div>
+
+<!-- KANAN BAWAH: CUACA -->
+<div class="hud card" id="weatherCard">
+  <h3>CUACA · <span id="wxPlace">JAKARTA</span></h3>
+  <div id="wxBig">–°</div>
+  <div id="wxDesc">Memuat…</div>
+  <div class="dim" style="font-size:11px;margin-top:2px" id="wxWind"></div>
+</div>
+
+<!-- WINDOWS TERBUKA (drawer) -->
+<div class="hud card hidden" id="winPanel">
+  <h3>WINDOWS <span id="winRefresh" style="cursor:pointer;float:right" title="Refresh">↻</span></h3>
+  <div id="winList">Klik WINDOWS untuk memuat…</div>
+</div>
+
+<!-- SCREENSHOT VIEWER -->
+<div class="hud card hidden" id="shotPanel">
+  <h3>SCREENSHOT TERAKHIR <span id="shotRefresh" style="cursor:pointer;float:right" title="Refresh">↻</span></h3>
+  <img id="shotImg" alt="Screenshot terakhir" src="">
+  <div class="dim" id="shotHint">Belum ada screenshot. Ucapkan “screenshot layar”.</div>
+</div>
+
+<!-- TASKS & ROUTINES -->
+<div class="hud card hidden" id="taskPanel">
+  <h3>BACKGROUND TASKS</h3>
+  <input id="taskInput" type="text" placeholder="Tugas background… lalu Enter (mis. riset harga X)" aria-label="Tugas background baru">
+  <div id="taskList">Memuat…</div>
+  <h3 style="margin-top:10px">ROUTINES</h3>
+  <div id="routineList">Memuat…</div>
+</div>
+
+<!-- LOOK PANEL -->
+<div class="hud card hidden" id="lookPanel">
+  <h3>LOOK</h3>
+  <div class="row"><div class="lbl">WARNA AKSEN</div>
+    <button class="sw" data-c="#38bdf8" style="background:#38bdf8" aria-label="Sky"></button>
+    <button class="sw" data-c="#35e0ff" style="background:#35e0ff" aria-label="Cyan"></button>
+    <button class="sw" data-c="#3dff8e" style="background:#3dff8e" aria-label="Hijau"></button>
+    <button class="sw" data-c="#ffb347" style="background:#ffb347" aria-label="Amber"></button>
+    <button class="sw" data-c="#c792ff" style="background:#c792ff" aria-label="Ungu"></button>
+  </div>
+  <div class="row"><div class="lbl">LATAR</div>
+    <button class="optBtn" data-bg="grid">GRID</button><button class="optBtn" data-bg="hex">HEX</button><button class="optBtn" data-bg="stars">STARS</button><button class="optBtn" data-bg="plain">PLAIN</button>
+  </div>
+  <div class="row"><div class="lbl">MOTION</div>
+    <button class="optBtn" data-motion="full">FULL</button><button class="optBtn" data-motion="calm">CALM</button><button class="optBtn" data-motion="still">STILL</button>
+  </div>
+</div>
+
+<div id="reply" role="status" aria-live="polite"></div>
+
+<div id="dock">
+  <button class="dockBtn" id="dockBrief">BRIEF</button>
+  <button class="dockBtn" id="dockTalk">TALK</button>
+  <button class="dockBtn" id="dockWin">WINDOWS</button>
+  <button class="dockBtn" id="dockShot">SHOT</button>
+  <button class="dockBtn" id="dockTask">TASKS</button>
+  <button class="dockBtn" id="dockLook">LOOK</button>
+  <button class="dockBtn" id="dockBg">BG</button>
+  <button class="dockBtn" id="dockMotion">MOTION</button>
+</div>
+
+<div id="bottomBar">
+  <button id="briefBtn">BRIEF ME</button>
+  <button id="micBtn" title="Klik lalu bicara (Chrome; di Firefox pakai kotak teks)">🎙 TALK</button>
+  <input id="askInput" type="text" placeholder="Tanya Jarvis… lalu Enter" aria-label="Tanya Jarvis pakai teks">
+  <button id="askBtn" title="Kirim pertanyaan">ASK</button>
+  <div id="closer">WHAT SHOULD I HANDLE FIRST?</div>
+</div>
+
+<audio id="briefAudio" src="jarvis_brief.mp3" preload="none"></audio>
+<script src="jarvis_data.js"></script>
+<script>
+(function(){
+  const D = window.JARVIS_DATA || {};
+  const speaking = { value:false };
+  const state = { mode:'idle' }; // idle | listening | thinking | speaking
+  let LOOK = { accent:'#38bdf8', bg:'grid', centre:'core', motion:'full' };
+  try { const saved = JSON.parse(localStorage.getItem('jarvisLook3') || '{}'); LOOK = Object.assign(LOOK, saved); } catch(e){}
+  LOOK.centre = 'core';
+
+  function hexRgb(hex){
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+    if(!m) return [56,189,248];
+    const n = parseInt(m[1], 16);
+    return [n >> 16 & 255, n >> 8 & 255, n & 255];
+  }
+  function rgba(a){ const [r,g,b] = hexRgb(LOOK.accent); return `rgba(${r},${g},${b},${a})`; }
+  function markActive(){
+    document.querySelectorAll('[data-c]').forEach(b => b.classList.toggle('active', b.dataset.c === LOOK.accent));
+    document.querySelectorAll('[data-bg]').forEach(b => b.classList.toggle('active', b.dataset.bg === LOOK.bg));
+    document.querySelectorAll('[data-motion]').forEach(b => b.classList.toggle('active', b.dataset.motion === LOOK.motion));
+  }
+  function applyLook(){
+    document.documentElement.style.setProperty('--ac', LOOK.accent);
+    document.documentElement.style.setProperty('--line', rgba(.28));
+    try { localStorage.setItem('jarvisLook3', JSON.stringify(LOOK)); } catch(e){}
+    markActive();
+  }
+  document.querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', () => { LOOK.accent = b.dataset.c; applyLook(); }));
+  document.querySelectorAll('[data-bg]').forEach(b => b.addEventListener('click', () => { LOOK.bg = b.dataset.bg; applyLook(); }));
+  document.querySelectorAll('[data-motion]').forEach(b => b.addEventListener('click', () => { LOOK.motion = b.dataset.motion; applyLook(); }));
+
+  /* ---------- Data statis ---------- */
+  document.getElementById('greeting').textContent = D.greeting || '';
+  document.getElementById('dateLine').textContent = new Date().toLocaleDateString(D.language||'id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  document.getElementById('chip').textContent = D.chip || '';
+  document.getElementById('connectors').innerHTML = (D.connectors||[]).map(c =>
+    `<div class="crow"><span class="dot ${c.online?'on':'off'}"></span>${c.name}</div>`).join('');
+
+  /* ---------- Jam ---------- */
+  const clockEl = document.getElementById('bigClock');
+  function tickClock(){ clockEl.textContent = new Date().toLocaleTimeString(D.language||'id-ID'); }
+  tickClock(); setInterval(tickClock, 1000);
+
+  /* ---------- Panel sistem (/stats) ---------- */
+  const SYS = { cpu:0, mem:0, disk:0 };
+  async function pollStats(){
+    try{
+      const r = await (await fetch('/stats')).json();
+      SYS.cpu = r.cpu||0; SYS.mem = r.mem||0; SYS.disk = r.disk||0;
+      const set = (idV, idB, v) => {
+        const el = document.getElementById(idV), bar = document.getElementById(idB);
+        if(el){ el.textContent = (v == null ? '–' : Math.round(v) + '%'); el.classList.toggle('warn', v > 85); }
+        if(bar){ bar.style.width = Math.min(100, v || 0) + '%'; bar.classList.toggle('warn', v > 85); }
+      };
+      set('statCpu','barCpu', r.cpu);
+      set('statMem','barMem', r.mem);
+      set('statDisk','barDisk', r.disk);
+      const up = document.getElementById('statUptime'); if(up) up.textContent = r.uptime || '--:--:--';
+      const mu = document.getElementById('metaUptime'); if(mu) mu.textContent = r.uptime || '--:--:--';
+      const pr = document.getElementById('statProcs'); if(pr) pr.textContent = r.processes || '–';
+    }catch(e){ /* file:// atau server mati */ }
+  }
+  pollStats(); setInterval(pollStats, 2000);
+
+  /* ---------- Cuaca (/weather) ---------- */
+  const WX = { 0:'Cerah', 1:'Cerah berawan', 2:'Berawan', 3:'Mendung', 45:'Berkabut', 48:'Berkabut',
+    51:'Gerimis', 53:'Gerimis', 55:'Gerimis', 61:'Hujan ringan', 63:'Hujan', 65:'Hujan lebat',
+    80:'Hujan lokal', 81:'Hujan lokal', 82:'Hujan deras', 95:'Badai petir', 96:'Badai petir', 99:'Badai petir' };
+  async function pollWeather(){
+    try{
+      const r = await (await fetch('/weather')).json();
+      if(!r.ok) throw 0;
+      document.getElementById('wxBig').textContent = Math.round(r.temp) + '°C';
+      document.getElementById('wxDesc').textContent = WX[r.code] || ('Kondisi ' + r.code);
+      document.getElementById('wxWind').textContent = 'Angin ' + Math.round(r.wind) + ' km/jam · Open-Meteo';
+      if(r.place) document.getElementById('wxPlace').textContent = r.place.toUpperCase();
+    }catch(e){
+      const el = document.getElementById('wxDesc'); if(el) el.textContent = 'Cuaca tidak tersedia';
+    }
+  }
+  pollWeather(); setInterval(pollWeather, 60000);
+
+  /* ---------- Latar ---------- */
+  const bg = document.getElementById('scene'), bctx = bg.getContext('2d');
+  const dpr = Math.min(window.devicePixelRatio||1, 2);
+  let W,H;
+  function resizeBg(){ W=innerWidth; H=innerHeight; bg.width=W*dpr; bg.height=H*dpr; bctx.setTransform(dpr,0,0,dpr,0,0); }
+  addEventListener('resize', resizeBg); resizeBg();
+  const stars = Array.from({length:160}, () => [Math.random(), Math.random(), Math.random()*1.3+0.3]);
+  function drawBg(){
+    bctx.fillStyle = '#05080e'; bctx.fillRect(0,0,W,H);
+    if(LOOK.bg === 'plain') return;
+    bctx.strokeStyle = rgba(0.05); bctx.lineWidth = 1;
+    if(LOOK.bg === 'grid'){
+      bctx.beginPath();
+      for(let x=0;x<=W;x+=52){ bctx.moveTo(x,0); bctx.lineTo(x,H); }
+      for(let y=0;y<=H;y+=52){ bctx.moveTo(0,y); bctx.lineTo(W,y); }
+      bctx.stroke();
+    } else if(LOOK.bg === 'hex'){
+      const s = 28, h = s*Math.sqrt(3);
+      bctx.beginPath();
+      for(let row=0; row*h < H; row++){
+        for(let col=-1; col*s*1.5 < W; col++){
+          const cx = col*s*1.5, cy = row*h + (col%2 ? h/2 : 0);
+          for(let k=0;k<6;k++){ const a = Math.PI/3*k + Math.PI/6;
+            const px = cx + Math.cos(a)*s*0.58, py = cy + Math.sin(a)*s*0.58;
+            if(k===0) bctx.moveTo(px,py); else bctx.lineTo(px,py); }
+          bctx.closePath();
+        }
+      }
+      bctx.stroke();
+    } else if(LOOK.bg === 'stars'){
+      bctx.fillStyle = rgba(0.45);
+      for(const [x,y,r] of stars){ bctx.beginPath(); bctx.arc(x*W, y*H, r, 0, 7); bctx.fill(); }
+    }
+  }
+
+  /* ---------- Voice Core ---------- */
+  const core = document.getElementById('coreCanvas'), cctx = core.getContext('2d');
+  const CW = core.width, CC = CW/2;
+  function waveAmp(t){
+    if(state.mode === 'speaking') return 0.6 + 0.4*Math.sin(t*11);
+    if(state.mode === 'listening') return 0.45 + 0.3*Math.sin(t*8);
+    if(state.mode === 'thinking') return 0.25;
+    return 0.10 + 0.05*Math.sin(t*1.6);
+  }
+  function drawCore(now){
+    const t = now/1000;
+    cctx.clearRect(0,0,CW,CW);
+    const R = CC*0.66;
+    const amp = waveAmp(t);
+
+    // radar sweep
+    const sweep = t*1.2 % (Math.PI*2);
+    cctx.fillStyle = rgba(state.mode === 'listening' ? 0.10 : 0.05);
+    cctx.beginPath(); cctx.moveTo(CC,CC); cctx.arc(CC,CC,R*1.45,sweep,sweep+0.6); cctx.closePath(); cctx.fill();
+    // orbit ring + titik mengorbit
+    cctx.strokeStyle = rgba(0.35); cctx.lineWidth = 1.5;
+    cctx.beginPath(); cctx.arc(CC,CC,R*1.22,0,7); cctx.stroke();
+    const oa = t*0.8;
+    cctx.fillStyle = rgba(0.95);
+    cctx.beginPath(); cctx.arc(CC+Math.cos(oa)*R*1.22, CC+Math.sin(oa)*R*1.22, 4, 0, 7); cctx.fill();
+    // ticks luar
+    cctx.strokeStyle = rgba(0.4); cctx.lineWidth = 1;
+    for(let i=0;i<48;i++){
+      const a = i/48*Math.PI*2 + t*0.04, r1 = R*1.38, r2 = R*(i%4===0 ? 1.48 : 1.42);
+      cctx.beginPath(); cctx.moveTo(CC+Math.cos(a)*r1, CC+Math.sin(a)*r1);
+      cctx.lineTo(CC+Math.cos(a)*r2, CC+Math.sin(a)*r2); cctx.stroke();
+    }
+    // glow
+    const glow = cctx.createRadialGradient(CC,CC,R*0.1,CC,CC,R*1.5);
+    glow.addColorStop(0, rgba(0.28 + 0.25*amp)); glow.addColorStop(1, rgba(0));
+    cctx.fillStyle = glow; cctx.beginPath(); cctx.arc(CC,CC,R*1.5,0,7); cctx.fill();
+    // cincin gelombang
+    for(let k=0;k<3;k++){
+      cctx.strokeStyle = rgba(0.75 - k*0.2); cctx.lineWidth = 2;
+      cctx.beginPath();
+      const rr = R*(0.55 + k*0.16) * (1 + amp*0.05);
+      for(let a=0; a<=Math.PI*2+0.1; a+=0.12){
+        const w = Math.sin(a*5 + t*6 + k*2) * amp * 10;
+        const x = CC + Math.cos(a)*(rr+w), y = CC + Math.sin(a)*(rr+w);
+        if(a===0) cctx.moveTo(x,y); else cctx.lineTo(x,y);
+      }
+      cctx.stroke();
+    }
+    // inti
+    cctx.fillStyle = rgba(0.65 + 0.35*amp);
+    cctx.beginPath(); cctx.arc(CC,CC,R*(0.20 + 0.05*amp),0,7); cctx.fill();
+    // garis suara horizontal
+    cctx.strokeStyle = rgba(0.95); cctx.lineWidth = 2.5;
+    cctx.beginPath();
+    for(let x=-R; x<=R; x+=6){
+      const env = Math.cos(x/R*Math.PI/2);
+      const y = Math.sin(x*0.07 - t*11) * (2 + amp*24) * env + Math.sin(x*0.02 + t*3.7) * amp * 7 * env;
+      if(x === -R) cctx.moveTo(CC+x, CC+y); else cctx.lineTo(CC+x, CC+y);
+    }
+    cctx.stroke();
+  }
+
+  let frame = 0;
+  function draw(now){
+    requestAnimationFrame(draw);
+    frame++;
+    const busy = speaking.value || state.mode !== 'idle';
+    if(LOOK.motion === 'calm' && frame % 3 !== 0 && !busy) return;
+    if(LOOK.motion === 'still' && frame > 1 && !busy) return;
+    drawBg();
+    drawCore(now);
+  }
+  applyLook();
+  requestAnimationFrame(draw);
+
+  /* ---------- State UI ---------- */
+  const coreState = document.getElementById('coreState'), coreHint = document.getElementById('coreHint');
+  function setState(mode, hint){
+    state.mode = mode;
+    coreState.textContent = mode === 'listening' ? 'Listening' : mode === 'thinking' ? 'Thinking' : mode === 'speaking' ? 'Speaking' : 'Standby';
+    coreHint.textContent = hint || (mode === 'idle' ? 'Ketuk untuk bangun · atau ucapkan “Jarvis”' : '');
+  }
+  setState('idle');
+
+  /* ---------- Speech out ---------- */
+  function speak(text){
+    speaking.value = true;
+    setState('speaking', 'Jarvis sedang bicara…');
+    try{
+      const u = new SpeechSynthesisUtterance(text); u.lang = D.language||'id-ID'; u.rate = 1.0;
+      u.onend = u.onerror = () => { speaking.value = false; setState('idle'); };
+      speechSynthesis.cancel(); speechSynthesis.speak(u);
+    }catch(e){ speaking.value = false; setState('idle'); }
+  }
+  const audio = document.getElementById('briefAudio'), briefBtn = document.getElementById('briefBtn');
+  function doBrief(){
+    const text = (D.brief||[]).join(' ');
+    document.getElementById('reply').textContent = text;
+    const before = briefBtn.textContent; briefBtn.textContent = 'SPEAKING'; briefBtn.disabled = true;
+    const done = () => { speaking.value = false; setState('idle'); briefBtn.textContent = before; briefBtn.disabled = false; };
+    audio.onended = done;
+    audio.onerror = () => { speak(text); setTimeout(done, Math.max(3000, text.length*90)); };
+    speaking.value = true;
+    setState('speaking', 'Jarvis sedang bicara…');
+    audio.play().catch(() => { audio.onerror(); });
+    if(!audio.src) audio.onerror();
+  }
+  briefBtn.addEventListener('click', doBrief);
+  document.getElementById('dockBrief').addEventListener('click', doBrief);
+
+  /* ---------- Ask ---------- */
+  const replyEl = document.getElementById('reply');
+  async function askJarvis(said){
+    replyEl.textContent = 'Kamu: ' + said;
+    setState('thinking', 'Memproses…');
+    try{
+      const res = await fetch('/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text:said})});
+      const data = await res.json();
+      replyEl.textContent = data.reply || data.error || '(tidak ada jawaban)';
+      speak(replyEl.textContent);
+    }catch(e){
+      replyEl.textContent = 'Server lokal belum jalan. Jalankan: python server.py — lalu buka http://localhost:8765';
+      setState('idle');
+    }
+  }
+  const askInput = document.getElementById('askInput');
+  function submitAsk(){
+    const text = askInput.value.trim(); if(!text) return;
+    askInput.value = ''; askJarvis(text);
+  }
+  document.getElementById('askBtn').addEventListener('click', submitAsk);
+  askInput.addEventListener('keydown', e => { if(e.key === 'Enter') submitAsk(); });
+  document.querySelectorAll('.tryBtn').forEach(b => b.addEventListener('click', () => askJarvis(b.dataset.q)));
+
+  /* ---------- Talk (mic) ---------- */
+  const micBtn = document.getElementById('micBtn');
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ micBtn.title = 'Browser ini (mis. Firefox) tidak mendukung SpeechRecognition — pakai kotak teks ASK'; }
+  function doTalk(){
+    if(!SR){
+      replyEl.textContent = 'Di Firefox pakai kotak teks “Tanya Jarvis…” lalu Enter. Mic bawaan browser ini tidak didukung.';
+      askInput.focus(); return;
+    }
+    const rec = new SR(); rec.lang = D.language||'id-ID'; rec.interimResults = false;
+    replyEl.textContent = 'Mendengarkan…';
+    rec.onstart = () => setState('listening', 'Silakan bicara…');
+    rec.onend = () => { if(state.mode === 'listening') setState('idle'); };
+    rec.onresult = (ev) => { setState('thinking', 'Memproses…'); askJarvis(ev.results[0][0].transcript); };
+    rec.onerror = () => { setState('idle'); replyEl.textContent = 'Mic tidak terdengar / izin ditolak.'; };
+    rec.start();
+  }
+  micBtn.addEventListener('click', doTalk);
+  document.getElementById('dockTalk').addEventListener('click', doTalk);
+  document.getElementById('coreBtn').addEventListener('click', doTalk);
+
+  /* ---------- Panel WINDOWS (drawer dari dock) ---------- */
+  const winPanel = document.getElementById('winPanel'), winList = document.getElementById('winList');
+  const dockWin = document.getElementById('dockWin');
+  async function loadWindows(){
+    try{
+      const r = await (await fetch('/windows')).json();
+      const wins = r.windows || [];
+      if(!wins.length){ winList.textContent = 'Tidak ada window terbuka.'; return; }
+      winList.innerHTML = '';
+      wins.forEach(w => {
+        const b = document.createElement('button');
+        b.className = 'winItem';
+        b.textContent = `${w.process} — ${w.title}${w.iconic ? ' (minimized)' : ''}`;
+        b.title = 'Klik untuk fokuskan';
+        b.addEventListener('click', () => askJarvis('fokuskan ' + w.process));
+        winList.appendChild(b);
+      });
+    }catch(e){ winList.textContent = 'Server belum jalan (/windows).'; }
+  }
+  dockWin.addEventListener('click', () => {
+    const open = winPanel.classList.toggle('hidden') === false;
+    dockWin.classList.toggle('active', open);
+    if(open) loadWindows();
+  });
+  document.getElementById('winRefresh').addEventListener('click', loadWindows);
+
+  /* ---------- Panel TASKS & ROUTINES ---------- */
+  const taskPanel = document.getElementById('taskPanel'), taskList = document.getElementById('taskList');
+  const routineList = document.getElementById('routineList'), dockTask = document.getElementById('dockTask');
+  const taskInput = document.getElementById('taskInput');
+  async function loadTasks(){
+    try{
+      const [tr, rr] = await Promise.all([
+        fetch('/tasks').then(r => r.json()),
+        fetch('/routines').then(r => r.json()),
+      ]);
+      const tasks = tr.tasks || [];
+      taskList.innerHTML = tasks.length ? '' : '<div class="dim" style="font-size:12px">Belum ada background task.</div>';
+      tasks.forEach(t => {
+        const div = document.createElement('div'); div.className = 'taskItem';
+        const when = t.every_minutes ? ('tiap ' + t.every_minutes + ' mnt') : (t.at ? ('jam ' + t.at) : '');
+        div.innerHTML = '';
+        const st = document.createElement('span'); st.className = 'st'; st.textContent = (t.status || '').toUpperCase();
+        const id = document.createElement('span'); id.textContent = t.id;
+        const tx = document.createElement('div'); tx.textContent = t.text || '';
+        div.append(st, id, tx);
+        if(t.result){ const res = document.createElement('div'); res.className = 'res'; res.textContent = String(t.result).slice(0, 600); div.appendChild(res); }
+        if(when){ const w = document.createElement('div'); w.className = 'dim'; w.style.fontSize = '11px'; w.textContent = when; div.appendChild(w); }
+        taskList.appendChild(div);
+      });
+      const routines = rr.routines || [];
+      routineList.innerHTML = routines.length ? '' : '<div class="dim" style="font-size:12px">Belum ada routine. Tambah lewat POST /routines.</div>';
+      routines.forEach(r => {
+        const div = document.createElement('div'); div.className = 'taskItem';
+        const when = r.every_minutes ? ('tiap ' + r.every_minutes + ' menit') : ('jam ' + (r.at || ''));
+        div.innerHTML = '';
+        const st = document.createElement('span'); st.className = 'st'; st.textContent = r.enabled === false ? 'OFF' : 'ON';
+        const nm = document.createElement('span'); nm.textContent = r.name + ' · ' + when;
+        const tx = document.createElement('div'); tx.textContent = r.text || '';
+        div.append(st, nm, tx);
+        routineList.appendChild(div);
+      });
+    }catch(e){
+      taskList.textContent = 'Server belum jalan (/tasks).';
+      routineList.textContent = '';
+    }
+  }
+  dockTask.addEventListener('click', () => {
+    const open = taskPanel.classList.toggle('hidden') === false;
+    dockTask.classList.toggle('active', open);
+    if(open){ loadTasks(); taskInput.focus(); }
+  });
+  async function submitTask(){
+    const text = taskInput.value.trim(); if(!text) return;
+    taskInput.value = '';
+    try{
+      await fetch('/tasks', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text})});
+      replyEl.textContent = 'Tugas dibuat dan jalan di background.';
+      loadTasks();
+    }catch(e){ replyEl.textContent = 'Server belum jalan (/tasks).'; }
+  }
+  taskInput.addEventListener('keydown', e => { if(e.key === 'Enter') submitTask(); });
+
+  /* ---------- Panel SCREENSHOT ---------- */
+  const shotPanel = document.getElementById('shotPanel'), shotImg = document.getElementById('shotImg');
+  const shotHint = document.getElementById('shotHint'), dockShot = document.getElementById('dockShot');
+  function loadShot(){
+    shotImg.src = '/screenshot/latest?t=' + Date.now();
+    shotImg.onerror = () => { shotImg.removeAttribute('src'); shotHint.textContent = 'Belum ada screenshot. Ucapkan “screenshot layar”.'; };
+    shotImg.onload = () => { shotHint.textContent = 'Klik SHOT lagi / ↻ untuk refresh. Ambil baru: ucapkan “screenshot layar”.'; };
+  }
+  dockShot.addEventListener('click', () => {
+    const open = shotPanel.classList.toggle('hidden') === false;
+    dockShot.classList.toggle('active', open);
+    if(open) loadShot();
+  });
+  document.getElementById('shotRefresh').addEventListener('click', loadShot);
+
+  /* ---------- Dock LOOK / BG / MOTION ---------- */
+  const lookPanel = document.getElementById('lookPanel'), dockLook = document.getElementById('dockLook');
+  dockLook.addEventListener('click', () => {
+    const open = lookPanel.classList.toggle('hidden') === false;
+    dockLook.classList.toggle('active', open);
+  });
+  const bgs = ['grid','hex','stars','plain'], motions = ['full','calm','still'];
+  document.getElementById('dockBg').addEventListener('click', () => {
+    LOOK.bg = bgs[(bgs.indexOf(LOOK.bg)+1) % bgs.length]; applyLook();
+  });
+  document.getElementById('dockMotion').addEventListener('click', () => {
+    LOOK.motion = motions[(motions.indexOf(LOOK.motion)+1) % motions.length]; applyLook();
+    if(LOOK.motion === 'full') frame = 0;
+  });
+})();
+</script>
+</body>
+</html>

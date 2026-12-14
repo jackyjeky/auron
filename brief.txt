@@ -1,0 +1,1 @@
+Selamat pagi, Jack. Kalender dan inbox belum terhubung, jadi brief ini masih mode contoh. Tiga hal yang perlu kamu putuskan: isi AGENTS.md, aktifkan satu MCP di opencode.json, lalu tes satu kali. Satu hal yang perlu diketahui: dashboard saja tanpa connector yang terverifikasi hanyalah screensaver. Apa yang mau kamu kerjakan pertama?
