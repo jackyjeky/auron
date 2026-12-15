@@ -943,7 +943,21 @@ class _JarvisAPI:
         log_undo(entry)
 
 
+def _tasks_items():
+    """Items tasks untuk envelope stage (teks hasil sudah diredaksi)."""
+    out = []
+    for t in list_tasks()[:30]:
+        out.append({
+            "id": t.get("id", ""), "text": t.get("text", ""),
+            "status": t.get("status", ""), "result": t.get("result", ""),
+            "created": t.get("created", 0),
+        })
+    return out
+
+
 def try_plugins(text):
+    """Plugin boleh balas string (→ toast) atau dict terstruktur
+    {reply, type, title, items, url} — field teksnya diredaksi di sini."""
     if not PLUGINS:
         return None
     api = _JarvisAPI()
@@ -953,46 +967,101 @@ def try_plugins(text):
         except Exception as e:
             print(f"[jarvis] plugin {name} error: {e}", file=sys.stderr)
             continue
+        if isinstance(r, dict) and isinstance(r.get("reply"), str) and r["reply"].strip():
+            items = []
+            for it in (r.get("items") or []):
+                if isinstance(it, dict):
+                    items.append({k: (redact_secrets(v) if isinstance(v, str) else v) for k, v in it.items()})
+                elif isinstance(it, str):
+                    items.append(redact_secrets(it))
+            return envelope(redact_secrets(r["reply"]),
+                            str(r.get("type") or "text"),
+                            redact_secrets(str(r.get("title") or "")),
+                            items, str(r.get("url") or ""))
         if isinstance(r, str) and r.strip():
-            return r
+            return envelope(redact_secrets(r), "toast")
     return None
 
 
+def _speak_text(text):
+    """Versi bersih untuk TTS: buang markdown, batasi panjangnya."""
+    t = re.sub(r"```.*?```", " ", text or "", flags=re.S)
+    t = re.sub(r"[*_#`>]+", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    return t[:600]
+
+
+def envelope(reply, type_="text", title="", items=None, url=""):
+    """Kontrak /ask terstruktur: reply selalu ada (fallback klien lama),
+    type mengarahkan HUD stage, items untuk stage kaya, speak untuk TTS."""
+    return {
+        "reply": reply,
+        "speak": _speak_text(reply),
+        "type": type_,
+        "title": title or "",
+        "items": items or [],
+        "url": url or "",
+    }
+
+
+def _is_clipboard_read(text):
+    low = (text or "").lower()
+    return "clipboard" in low and ("isi" in low or "apa" in low)
+
+
 def ask_brain(text):
+    """Return envelope dict (kontrak baru). Handler /ask meneruskannya apa adanya."""
+    low = text.strip().lower()
+    if re.search(r"\b(daftar|list|lihat)\b.{0,20}\btugas\b", low) or low.strip() in ("daftar tugas", "list tugas"):
+        items = _tasks_items()
+        return envelope("Belum ada background task." if not items else f"{len(items)} background task.",
+                        "tasks", "BACKGROUND TASKS", items)
     win = try_window_command(text)
     if win is not None:
-        return redact_secrets(win)
+        if win.startswith("Window terbuka:"):
+            r = run_window_ctl("list")
+            items = (r or {}).get("windows") or []
+            return envelope(redact_secrets(win), "windows", "WINDOWS TERBUKA", items)
+        return envelope(redact_secrets(win), "toast")
     inst = try_instant_action(text)
     if inst is not None:
-        return redact_secrets(inst)
+        if inst.startswith("Screenshot disimpan:"):
+            ts = int(time.time())
+            return envelope(redact_secrets(inst), "screenshot", "SCREENSHOT",
+                            url=f"/screenshot/latest?t={ts}")
+        if _is_clipboard_read(text):
+            return envelope(redact_secrets(inst), "text")
+        return envelope(redact_secrets(inst), "toast")
     local = try_local_open(text)
     if local is not None:
-        return redact_secrets(local)
+        return envelope(redact_secrets(local), "toast")
     task = try_task_command(text)
     if task is not None:
-        return redact_secrets(task)
+        return envelope(redact_secrets(task), "toast")
     plug = try_plugins(text)
     if plug is not None:
-        return redact_secrets(plug)
+        # try_plugins sudah mengembalikan envelope dict terstruktur
+        # (field teks diredaksi di sana) — jangan dibungkus ulang.
+        return plug
 
     if pick_brain() == "echo":
-        return (f"[Mode echo — opencode CLI tidak terbaca server] Pertanyaanmu: {text}\n"
-                "Pastikan `opencode` ada di PATH (atau pasang @opencode/cli), lalu restart server.")
+        return envelope(f"[Mode echo — opencode CLI tidak terbaca server] Pertanyaanmu: {text}\n"
+                        "Pastikan `opencode` ada di PATH (atau pasang @opencode/cli), lalu restart server.", "text")
 
     prompt = f"{SYSTEM_PROMPT}\n\nPERINTAH USER (kerjakan sekarang):\n{text}"
     reply, failed = run_opencode(prompt)
     if failed:
-        return redact_secrets(reply)
+        return envelope(redact_secrets(reply), "text")
     if is_intent_only(reply):
         corrective = (prompt + "\n\nPREVIOUS ATTEMPT FAILED: you only said you would run it without calling any tool. "
                       "In THIS run you MUST call the right tool(s) to completion and verify (read the result), then report.")
         reply2, failed2 = run_opencode(corrective)
         if not failed2 and not is_intent_only(reply2):
-            return redact_secrets(reply2)
+            return envelope(redact_secrets(reply2), "text")
         if not failed2:
-            return redact_secrets(reply2 + " (Catatan: itu masih baru niat — belum ada aksi terverifikasi.)")
-        return redact_secrets(reply + " (Percobaan eksekusi ulang gagal.)")
-    return redact_secrets(reply)
+            return envelope(redact_secrets(reply2 + " (Catatan: itu masih baru niat — belum ada aksi terverifikasi.)"), "text")
+        return envelope(redact_secrets(reply + " (Percobaan eksekusi ulang gagal.)"), "text")
+    return envelope(redact_secrets(reply), "text")
 
 
 # --------------------------------------------------------------------------
@@ -1078,7 +1147,10 @@ class Handler(BaseHTTPRequestHandler):
             if not text:
                 self._send(400, json.dumps({"error": "text kosong"}))
                 return
-            self._send(200, json.dumps({"reply": ask_brain(text)}, ensure_ascii=False))
+            env = ask_brain(text)
+            if not isinstance(env, dict):
+                env = envelope(str(env), "text")
+            self._send(200, json.dumps(env, ensure_ascii=False))
             return
         if path == "/tasks":
             text = str(body.get("text", "")).strip()

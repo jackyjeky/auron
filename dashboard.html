@@ -127,8 +127,60 @@
   #askInput::placeholder{opacity:.55}
   #closer{font-size:11px;letter-spacing:.15em;white-space:nowrap;color:var(--ac);margin-left:auto}
 
+  /* ===== Stage adaptif (Fase 1 Neon): satu stage, satu fokus ===== */
+  #stage{position:fixed;left:50%;top:110px;transform:translateX(-50%);width:min(640px,92vw);
+    max-height:calc(100vh - 270px);z-index:8;display:flex;flex-direction:column}
+  #stageHead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;
+    padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:10px}
+  #stageTitle{font-family:Orbitron,sans-serif;font-size:15px;letter-spacing:.18em;color:#eaf6fe;margin:0}
+  #stageSub{font-size:11px;color:var(--ac);opacity:.85;margin:2px 0 0}
+  #stageClose{background:transparent;color:var(--ac);border:1px solid var(--line);border-radius:50%;
+    width:30px;height:30px;padding:0;font-family:inherit;font-size:15px;line-height:1;flex:none}
+  #stageClose:hover{border-color:var(--ac);color:#fff}
+  #stageBody{overflow:auto;padding-right:4px;font-size:13.5px;line-height:1.65}
+  #stageBody h3{color:#eaf6fe;font-size:14px;margin:12px 0 5px}
+  #stageBody h4{color:var(--ac);font-size:12px;margin:10px 0 4px;letter-spacing:.08em}
+  #stageBody p{margin:6px 0}
+  #stageBody ul{margin:6px 0 6px 18px;padding:0}
+  #stageBody code{background:rgba(56,189,248,.14);padding:1px 5px;border-radius:3px;font-size:12px}
+  #stageBody pre{background:rgba(4,10,18,.85);border:1px solid var(--line);border-radius:6px;
+    padding:9px 11px;overflow:auto;font-size:12px}
+  #stageBody pre code{background:none;padding:0}
+  .mailCard,.winCard,.taskCard{border:1px solid var(--line);background:rgba(56,189,248,.05);
+    border-radius:8px;padding:10px 12px;margin:6px 0;text-align:left;width:100%}
+  .mailCard .from{font-weight:bold;color:#eaf6fe}
+  .mailCard .subj{color:#cfe9f7;margin-top:2px}
+  .mailCard .meta{font-size:11px;color:var(--ac);opacity:.8;margin-top:3px}
+  .mailCard .body{display:none;margin-top:8px;border-top:1px dashed var(--line);padding-top:8px;white-space:pre-wrap}
+  .mailCard.open .body{display:block}
+  .winCard .acts,.taskCard .res{margin-top:7px;display:flex;gap:6px;flex-wrap:wrap}
+  .miniBtn{background:transparent;color:var(--ac);border:1px solid var(--line);border-radius:999px;
+    padding:4px 10px;font-family:inherit;font-size:11px;cursor:pointer}
+  .miniBtn:hover{border-color:var(--ac);color:#fff}
+  .taskCard .st{float:right;color:var(--ac);font-size:10px;letter-spacing:.12em}
+  .taskCard .res{white-space:pre-wrap;font-size:12px;opacity:.92}
+  .tlRow{display:flex;gap:14px;padding:8px 0;border-bottom:1px dashed rgba(56,189,248,.14)}
+  .tlRow .when{color:var(--ac);font-family:Orbitron,sans-serif;font-size:12px;min-width:118px}
+  .tlRow.now .what{color:#eaf6fe;font-weight:bold}
+  #stageImg{width:100%;height:auto;border-radius:6px;border:1px solid var(--line);display:block}
+  body.focus-mode #brand,body.focus-mode #meta,body.focus-mode #sysPanel,
+  body.focus-mode #connPanel,body.focus-mode #weatherCard{opacity:.3;pointer-events:none}
+  body.focus-mode #coreWrap{transform:translate(-50%,-106%) scale(.42);transform-origin:top center;pointer-events:none}
+  #coreWrap{transition:transform .45s ease}
+  #toast{position:fixed;right:20px;bottom:150px;z-index:9;background:var(--panel);border:1px solid var(--ac);
+    color:#eaf6fe;border-radius:8px;padding:10px 14px;font-size:13px;max-width:380px;cursor:pointer;
+    box-shadow:0 6px 24px rgba(0,0,0,.5)}
+  #toast.err{border-color:var(--amber);color:var(--amber)}
+
   @media (max-width:1150px){
     #meta{display:none}
+    #stage{width:min(92vw,640px)}
+  }
+  @media (max-width:560px){
+    body.focus-mode #brand,body.focus-mode #meta,body.focus-mode #sysPanel,
+    body.focus-mode #connPanel,body.focus-mode #weatherCard{opacity:0;pointer-events:none}
+    #stage{top:64px;width:calc(100vw - 16px);max-height:calc(100vh - 210px)}
+    #toast{right:10px;left:10px;max-width:none}
   }
   @media (max-width:820px){
     #weatherCard{display:none}
@@ -271,7 +323,15 @@
   </div>
 </div>
 
-<div id="reply" role="status" aria-live="polite"></div>
+<section id="stage" class="card hidden" aria-label="Hasil tugas">
+  <header id="stageHead">
+    <div><h2 id="stageTitle">AURON</h2><p id="stageSub"></p></div>
+    <button id="stageClose" title="Tutup (Esc)" aria-label="Tutup hasil">×</button>
+  </header>
+  <div id="stageBody"></div>
+</section>
+<div id="toast" class="hidden" role="status"></div>
+<div id="reply" class="hidden" role="status" aria-live="polite"></div>
 
 <div id="dock">
   <button class="dockBtn" id="dockBrief">BRIEF</button>
@@ -519,45 +579,236 @@
   }
   setState('idle');
 
-  /* ---------- Speech out ---------- */
+  /* ---------- Speech out (token sesi + watchdog: tidak pernah macet di Speaking) ---------- */
+  let speakToken = 0, speakWatchdog = null;
   function speak(text){
+    const my = ++speakToken;
+    const clean = (text || '').replace(/[*_#`>]+/g, ' ').replace(/\s+/g, ' ').trim();
     speaking.value = true;
-    setState('speaking', 'Jarvis sedang bicara…');
+    setState('speaking', 'Auron sedang bicara…');
+    const finish = () => {
+      if(my !== speakToken) return;
+      speaking.value = false;
+      if(speakWatchdog){ clearTimeout(speakWatchdog); speakWatchdog = null; }
+      setState('idle');
+    };
+    if(speakWatchdog) clearTimeout(speakWatchdog);
+    speakWatchdog = setTimeout(finish, Math.max(4000, Math.min(30000, clean.length * 95)));
     try{
-      const u = new SpeechSynthesisUtterance(text); u.lang = D.language||'id-ID'; u.rate = 1.0;
-      u.onend = u.onerror = () => { speaking.value = false; setState('idle'); };
-      speechSynthesis.cancel(); speechSynthesis.speak(u);
-    }catch(e){ speaking.value = false; setState('idle'); }
+      const u = new SpeechSynthesisUtterance(clean); u.lang = D.language||'id-ID'; u.rate = 1.0;
+      u.onend = finish; u.onerror = finish;
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    }catch(e){ finish(); }
+  }
+  function stopSpeak(){
+    speakToken++;
+    if(speakWatchdog){ clearTimeout(speakWatchdog); speakWatchdog = null; }
+    speaking.value = false;
+    try { speechSynthesis.cancel(); } catch(e){}
   }
   const audio = document.getElementById('briefAudio'), briefBtn = document.getElementById('briefBtn');
   function doBrief(){
     const text = (D.brief||[]).join(' ');
-    document.getElementById('reply').textContent = text;
+    openStage('brief', 'MORNING BRIEF', '', text);
     const before = briefBtn.textContent; briefBtn.textContent = 'SPEAKING'; briefBtn.disabled = true;
     const done = () => { speaking.value = false; setState('idle'); briefBtn.textContent = before; briefBtn.disabled = false; };
     audio.onended = done;
     audio.onerror = () => { speak(text); setTimeout(done, Math.max(3000, text.length*90)); };
     speaking.value = true;
-    setState('speaking', 'Jarvis sedang bicara…');
+    setState('speaking', 'Auron sedang bicara…');
     audio.play().catch(() => { audio.onerror(); });
     if(!audio.src) audio.onerror();
   }
   briefBtn.addEventListener('click', doBrief);
   document.getElementById('dockBrief').addEventListener('click', doBrief);
 
+  /* ---------- Stage adaptif (Fase 1 Neon) ---------- */
+  const stageEl = document.getElementById('stage'), stageTitle = document.getElementById('stageTitle');
+  const stageSub = document.getElementById('stageSub'), stageBody = document.getElementById('stageBody');
+  const toastEl = document.getElementById('toast');
+  let stageTimer = null, toastTimer = null, currentStageType = '';
+
+  function escapeHtml(s){
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function renderMarkdown(text){
+    const codes = [];
+    let t = escapeHtml(text).replace(/```[\s\S]*?```/g, m => {
+      codes.push(m.replace(/^```[a-z]*\n?/, '').replace(/\n?```$/, ''));
+      return '\u0001CODE' + (codes.length - 1) + '\u0001';
+    });
+    t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+    t = t.replace(/^#{1,6}\s+(.*)$/gm, (m, c) => '<h3>' + c.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>') + '</h3>');
+    t = t.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    t = t.replace(/(^|\W)\*([^*]+)\*/g, '$1<em>$2</em>');
+    const lines = t.split('\n'), out = [];
+    let inList = false;
+    const closeList = () => { if(inList){ out.push('</ul>'); inList = false; } };
+    for(const raw of lines){
+      const line = raw.trim();
+      if(!line){ closeList(); continue; }
+      const li = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
+      if(li){
+        if(!inList){ out.push('<ul>'); inList = true; }
+        out.push('<li>' + li[1] + '</li>');
+        continue;
+      }
+      closeList();
+      const codeM = line.match(/^\u0001CODE(\d+)\u0001$/);
+      if(codeM) out.push('<pre><code>' + escapeHtml(codes[Number(codeM[1])] || '') + '</code></pre>');
+      else out.push('<p>' + line + '</p>');
+    }
+    closeList();
+    return out.join('\n');
+  }
+  function stripMarkdown(text){
+    return String(text || '').replace(/```[\s\S]*?```/g, ' ')
+      .replace(/[*_#`>]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function openStage(type, title, sub, payload){
+    closeToast();
+    stopSpeak();
+    currentStageType = type || 'text';
+    stageTitle.textContent = title || 'AURON';
+    stageSub.textContent = sub || '';
+    stageBody.innerHTML = '';
+    if(stageTimer){ clearTimeout(stageTimer); stageTimer = null; }
+    const b = stageBody;
+    if(type === 'email' && Array.isArray(payload)){
+      if(!payload.length) b.innerHTML = '<p>Tidak ada email.</p>';
+      payload.forEach(it => {
+        const card = document.createElement('div'); card.className = 'mailCard'; card.tabIndex = 0;
+        const from = document.createElement('div'); from.className = 'from'; from.textContent = it.from || it.sender || '(tanpa pengirim)';
+        const subj = document.createElement('div'); subj.className = 'subj'; subj.textContent = it.subject || it.title || '(tanpa subjek)';
+        const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = it.time || it.date || '';
+        const body = document.createElement('div'); body.className = 'body'; body.textContent = it.body || it.snippet || '';
+        card.append(from, subj, meta, body);
+        const tog = () => card.classList.toggle('open');
+        card.addEventListener('click', tog);
+        card.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); tog(); } });
+        b.appendChild(card);
+      });
+    } else if(type === 'calendar' && Array.isArray(payload)){
+      if(!payload.length) b.innerHTML = '<p>Tidak ada agenda.</p>';
+      payload.forEach(it => {
+        const row = document.createElement('div'); row.className = 'tlRow' + (it.now ? ' now' : '');
+        const w = document.createElement('div'); w.className = 'when'; w.textContent = it.when || it.time || '';
+        const what = document.createElement('div'); what.className = 'what'; what.textContent = it.title || it.what || '';
+        if(it.where){ const loc = document.createElement('div'); loc.className = 'dim'; loc.style.fontSize = '11px'; loc.textContent = it.where; what.appendChild(loc); }
+        row.append(w, what); b.appendChild(row);
+      });
+    } else if(type === 'windows' && Array.isArray(payload)){
+      if(!payload.length) b.innerHTML = '<p>Tidak ada window terbuka.</p>';
+      payload.forEach(w => {
+        const card = document.createElement('div'); card.className = 'winCard';
+        const hd = document.createElement('div');
+        hd.innerHTML = '<strong style="color:#eaf6fe"></strong>';
+        hd.querySelector('strong').textContent = (w.process || '') + ' — ' + (w.title || '');
+        if(w.iconic) hd.innerHTML += ' <span class="dim">(minimized)</span>';
+        const acts = document.createElement('div'); acts.className = 'acts';
+        [['Fokus', 'fokuskan ' + w.process], ['Kecilkan', 'minimise ' + w.process],
+         ['Pulihkan', 'pulihkan ' + w.process], ['Snap kiri', 'snap ' + w.process + ' ke kiri'],
+         ['Snap kanan', 'snap ' + w.process + ' ke kanan']].forEach(([label, cmd]) => {
+          const btn = document.createElement('button'); btn.className = 'miniBtn'; btn.textContent = label;
+          btn.addEventListener('click', () => askJarvis(cmd));
+          acts.appendChild(btn);
+        });
+        card.append(hd, acts); b.appendChild(card);
+      });
+      const rl = document.createElement('button'); rl.className = 'miniBtn'; rl.textContent = '↻ Muat ulang';
+      rl.style.marginTop = '8px';
+      rl.addEventListener('click', () => askJarvis('daftar window'));
+      b.appendChild(rl);
+    } else if(type === 'screenshot'){
+      const img = document.createElement('img'); img.id = 'stageImg';
+      img.src = (payload && payload.url) || '/screenshot/latest?t=' + Date.now();
+      img.alt = 'Screenshot terakhir'; b.appendChild(img);
+    } else if(type === 'tasks' && Array.isArray(payload)){
+      if(!payload.length) b.innerHTML = '<p>Belum ada background task.</p>';
+      payload.forEach(t => {
+        const card = document.createElement('div'); card.className = 'taskCard';
+        const st = document.createElement('span'); st.className = 'st'; st.textContent = (t.status || '').toUpperCase();
+        const id = document.createElement('span'); id.textContent = t.id || '';
+        const tx = document.createElement('div'); tx.textContent = t.text || '';
+        card.append(st, id, tx);
+        if(t.result){ const res = document.createElement('div'); res.className = 'res'; res.textContent = String(t.result).slice(0, 900); card.appendChild(res); }
+        b.appendChild(card);
+      });
+    } else {
+      b.innerHTML = renderMarkdown(typeof payload === 'string' ? payload : JSON.stringify(payload));
+    }
+    stageEl.classList.remove('hidden');
+    document.body.classList.add('focus-mode');
+    if(type === 'text'){
+      const len = stripMarkdown(typeof payload === 'string' ? payload : '').length;
+      stageTimer = setTimeout(closeStage, len > 280 ? 60000 : 12000);
+    }
+    hideDrawersExcept('');
+    document.querySelectorAll('.dockBtn').forEach(x => x.classList.remove('active'));
+    const map = { windows:'dockWin', tasks:'dockTask', screenshot:'dockShot' };
+    if(map[type]) document.getElementById(map[type])?.classList.add('active');
+    stageBody.scrollTop = 0;
+  }
+  function closeStage(){
+    stageEl.classList.add('hidden');
+    document.body.classList.remove('focus-mode');
+    if(stageTimer){ clearTimeout(stageTimer); stageTimer = null; }
+    currentStageType = '';
+    document.querySelectorAll('.dockBtn').forEach(x => x.classList.remove('active'));
+    state.mode = 'idle';
+  }
+  function showToast(text, isErr){
+    toastEl.textContent = text;
+    toastEl.classList.toggle('err', !!isErr);
+    toastEl.classList.remove('hidden');
+    if(toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(closeToast, 4000);
+  }
+  function closeToast(){
+    toastEl.classList.add('hidden');
+    if(toastTimer){ clearTimeout(toastTimer); toastTimer = null; }
+  }
+  toastEl.addEventListener('click', closeToast);
+  document.getElementById('stageClose').addEventListener('click', closeStage);
+  stageBody.addEventListener('wheel', () => {
+    if(stageTimer){ clearTimeout(stageTimer); stageTimer = null; }
+  }, { passive:true });
+  document.addEventListener('keydown', e => {
+    if(e.key !== 'Escape') return;
+    if(!lockOverlay.classList.contains('hidden')) return;
+    if(!toastEl.classList.contains('hidden')){ closeToast(); return; }
+    if(!stageEl.classList.contains('hidden')) closeStage();
+  });
+
   /* ---------- Ask ---------- */
   const replyEl = document.getElementById('reply');
   async function askJarvis(said){
-    replyEl.textContent = 'Kamu: ' + said;
+    closeStage(); closeToast();
     setState('thinking', 'Memproses…');
     try{
       const res = await fetch('/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text:said})});
       const data = await res.json();
-      replyEl.textContent = data.reply || data.error || '(tidak ada jawaban)';
-      speak(replyEl.textContent);
+      const type = data.type || 'text';
+      const reply = data.reply || data.error || '(tidak ada jawaban)';
+      const speakText = data.speak || stripMarkdown(reply);
+      if(type === 'toast'){
+        showToast(reply);
+        speak(speakText);
+      } else if(type === 'screenshot'){
+        openStage('screenshot', data.title || 'SCREENSHOT', reply, { url: data.url || '' });
+        speak(speakText);
+      } else if(type === 'windows' || type === 'tasks' || type === 'email' || type === 'calendar'){
+        openStage(type, data.title || type.toUpperCase(), '', data.items || []);
+        speak(speakText);
+      } else {
+        openStage('text', data.title || 'AURON', '', reply);
+        speak(speakText);
+      }
     }catch(e){
-      replyEl.textContent = 'Local server not running. Run: python server.py — then open http://localhost:8765';
       setState('idle');
+      showToast('Local server not running. Run: python server.py — then open http://localhost:8765', true);
     }
   }
   const askInput = document.getElementById('askInput');
@@ -575,7 +826,7 @@
   if(!SR){ micBtn.title = 'Browser ini (mis. Firefox) tidak mendukung SpeechRecognition — pakai kotak teks ASK'; }
   function doTalk(){
     if(!SR){
-      replyEl.textContent = 'Di Firefox pakai kotak teks “Tanya Jarvis…” lalu Enter. Mic bawaan browser ini tidak didukung.';
+      showToast('Di Firefox pakai kotak teks “Ask Auron…” lalu Enter. Mic bawaan browser ini tidak didukung.', true);
       askInput.focus(); return;
     }
     const rec = new SR(); rec.lang = D.language||'id-ID'; rec.interimResults = false;
@@ -583,12 +834,31 @@
     rec.onstart = () => setState('listening', 'Silakan bicara…');
     rec.onend = () => { if(state.mode === 'listening') setState('idle'); };
     rec.onresult = (ev) => { setState('thinking', 'Memproses…'); askJarvis(ev.results[0][0].transcript); };
-    rec.onerror = () => { setState('idle'); replyEl.textContent = 'Mic tidak terdengar / izin ditolak.'; };
+    rec.onerror = () => { setState('idle'); showToast('Mic tidak terdengar / izin ditolak.', true); };
     rec.start();
   }
   micBtn.addEventListener('click', doTalk);
   document.getElementById('dockTalk').addEventListener('click', doTalk);
+  // tryRow + hint hanya saat benar-benar idle (tanpa stage/toast)
+  const tryRowEl = document.getElementById('tryRow');
+  setInterval(() => {
+    const idleOnly = stageEl.classList.contains('hidden') && toastEl.classList.contains('hidden');
+    if(tryRowEl) tryRowEl.style.display = idleOnly ? '' : 'none';
+    coreHint.style.display = idleOnly ? '' : 'none';
+  }, 500);
   document.getElementById('coreBtn').addEventListener('click', doTalk);
+
+  /* ---------- Satu panel saja: stage menang atas semua drawer ---------- */
+  const allDrawers = ['winPanel', 'shotPanel', 'taskPanel', 'lookPanel'];
+  function hideDrawersExcept(keepId){
+    allDrawers.forEach(id => {
+      if(id !== keepId) document.getElementById(id)?.classList.add('hidden');
+    });
+    ['dockWin', 'dockShot', 'dockTask', 'dockLook'].forEach(id => {
+      if(document.getElementById(id)) document.getElementById(id).classList.remove('active');
+    });
+  }
+  // openStage() memanggil hideDrawersExcept('') — stage selalu menang.
 
   /* ---------- Panel WINDOWS (drawer dari dock) ---------- */
   const winPanel = document.getElementById('winPanel'), winList = document.getElementById('winList');
@@ -610,7 +880,9 @@
     }catch(e){ winList.textContent = 'Server belum jalan (/windows).'; }
   }
   dockWin.addEventListener('click', () => {
+    closeStage();
     const open = winPanel.classList.toggle('hidden') === false;
+    hideDrawersExcept(open ? 'winPanel' : '');
     dockWin.classList.toggle('active', open);
     if(open) loadWindows();
   });
@@ -658,7 +930,9 @@
     }
   }
   dockTask.addEventListener('click', () => {
+    closeStage();
     const open = taskPanel.classList.toggle('hidden') === false;
+    hideDrawersExcept(open ? 'taskPanel' : '');
     dockTask.classList.toggle('active', open);
     if(open){ loadTasks(); taskInput.focus(); }
   });
@@ -846,7 +1120,9 @@
     shotImg.onload = () => { shotHint.textContent = 'Click SHOT again / ↻ to refresh. New one: say “screenshot”.'; };
   }
   dockShot.addEventListener('click', () => {
+    closeStage();
     const open = shotPanel.classList.toggle('hidden') === false;
+    hideDrawersExcept(open ? 'shotPanel' : '');
     dockShot.classList.toggle('active', open);
     if(open) loadShot();
   });
@@ -855,7 +1131,9 @@
   /* ---------- Dock LOOK / BG / MOTION ---------- */
   const lookPanel = document.getElementById('lookPanel'), dockLook = document.getElementById('dockLook');
   dockLook.addEventListener('click', () => {
+    closeStage();
     const open = lookPanel.classList.toggle('hidden') === false;
+    hideDrawersExcept(open ? 'lookPanel' : '');
     dockLook.classList.toggle('active', open);
   });
   const bgs = ['grid','hex','stars','plain'], motions = ['full','calm','still'];
