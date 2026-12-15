@@ -709,6 +709,8 @@
       return '\u0001CODE' + (codes.length - 1) + '\u0001';
     });
     t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+    // Link aman: hanya http/https polos, tanpa atribut berbahaya.
+    t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:var(--ac)">$1</a>');
     t = t.replace(/^#{1,6}\s+(.*)$/gm, (m, c) => '<h3>' + c.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>') + '</h3>');
     t = t.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
     t = t.replace(/(^|\W)\*([^*]+)\*/g, '$1<em>$2</em>');
@@ -749,12 +751,24 @@
       if(!payload.length) b.innerHTML = '<p>Tidak ada email.</p>';
       payload.forEach(it => {
         const card = document.createElement('div'); card.className = 'mailCard'; card.tabIndex = 0;
-        const from = document.createElement('div'); from.className = 'from'; from.textContent = it.from || it.sender || '(tanpa pengirim)';
-        const subj = document.createElement('div'); subj.className = 'subj'; subj.textContent = it.subject || it.title || '(tanpa subjek)';
+        const from = document.createElement('div'); from.className = 'from'; from.textContent = it.from || it.sender || '(no sender)';
+        const subj = document.createElement('div'); subj.className = 'subj'; subj.textContent = it.subject || it.title || '(no subject)';
         const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = it.time || it.date || '';
-        const body = document.createElement('div'); body.className = 'body'; body.textContent = it.body || it.snippet || '';
+        const body = document.createElement('div'); body.className = 'body';
+        body.textContent = it.snippet || it.body || '';
         card.append(from, subj, meta, body);
-        const tog = () => card.classList.toggle('open');
+        if(it.url){
+          const link = document.createElement('a'); link.href = it.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+          link.className = 'miniBtn'; link.style.display = 'inline-block'; link.style.marginTop = '6px';
+          link.textContent = 'Buka di Gmail ↗';
+          link.addEventListener('click', e => e.stopPropagation());
+          body.appendChild(document.createElement('br')); body.appendChild(link);
+        }
+        const tog = () => {
+          document.querySelectorAll('.mailCard.open').forEach(c => { if(c !== card) c.classList.remove('open'); });
+          card.classList.toggle('open');
+          pokeStageTimer();
+        };
         card.addEventListener('click', tog);
         card.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); tog(); } });
         b.appendChild(card);
@@ -810,15 +824,29 @@
     }
     stageEl.classList.remove('hidden');
     document.body.classList.add('focus-mode');
-    if(type === 'text'){
-      const len = stripMarkdown(typeof payload === 'string' ? payload : '').length;
-      stageTimer = setTimeout(closeStage, len > 280 ? 60000 : 12000);
-    }
+    armStageTimer(type, payload);
     hideDrawersExcept('');
     document.querySelectorAll('.dockBtn').forEach(x => x.classList.remove('active'));
     const map = { windows:'dockWin', tasks:'dockTask', screenshot:'dockShot' };
     if(map[type]) document.getElementById(map[type])?.classList.add('active');
     stageBody.scrollTop = 0;
+  }
+  // Auto-dismiss per tipe (Neon Fase 2): toast 4s (diatur di showToast),
+  // TEXT pendek 12s, TEXT panjang 60s, stage baca berat TIDAK auto-close.
+  function armStageTimer(type, payload){
+    if(stageTimer){ clearTimeout(stageTimer); stageTimer = null; }
+    if(type === 'text'){
+      const len = stripMarkdown(typeof payload === 'string' ? payload : '').length;
+      stageTimer = setTimeout(closeStage, len > 280 ? 60000 : 12000);
+    }
+    // email/calendar/windows/screenshot/tasks/brief: tidak auto-close
+  }
+  function pokeStageTimer(){
+    // Interaksi di dalam stage menunda auto-dismiss (khusus TEXT).
+    if(currentStageType === 'text' && stageTimer){
+      clearTimeout(stageTimer);
+      stageTimer = setTimeout(closeStage, 30000);
+    }
   }
   function closeStage(){
     stageEl.classList.add('hidden');
@@ -841,9 +869,26 @@
   }
   toastEl.addEventListener('click', closeToast);
   document.getElementById('stageClose').addEventListener('click', closeStage);
-  stageBody.addEventListener('wheel', () => {
-    if(stageTimer){ clearTimeout(stageTimer); stageTimer = null; }
-  }, { passive:true });
+  stageBody.addEventListener('wheel', pokeStageTimer, { passive:true });
+  stageBody.addEventListener('click', pokeStageTimer);
+  stageBody.addEventListener('keydown', pokeStageTimer);
+  // Indikator task selesai: dot kecil di tombol TASKS, tanpa membuka stage agresif.
+  let lastTaskStatus = '';
+  setInterval(async () => {
+    try{
+      const r = await (await fetch('/tasks')).json();
+      const done = (r.tasks || []).filter(t => t.status === 'done').length;
+      const key = done + '|' + (r.tasks || []).length;
+      const btn = document.getElementById('dockTask');
+      if(btn){
+        btn.textContent = done > 0 ? `TASKS ·${done}` : 'TASKS';
+        if(key !== lastTaskStatus){
+          if(lastTaskStatus !== '' && done > 0) showToast('Background task selesai. Klik TASKS untuk melihat hasilnya.');
+          lastTaskStatus = key;
+        }
+      }
+    }catch(e){}
+  }, 8000);
   document.addEventListener('keydown', e => {
     if(e.key !== 'Escape') return;
     if(!lockOverlay.classList.contains('hidden')) return;

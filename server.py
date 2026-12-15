@@ -968,6 +968,15 @@ class _JarvisAPI:
     def log_undo(entry):
         log_undo(entry)
 
+    @staticmethod
+    def ask_agent(prompt, timeout=TIMEOUT):
+        """Plugin memanggil brain agent untuk data terstruktur (mis. MCP Gmail/Calendar).
+        Mengembalikan teks final agent (sudah diekstrak dari JSON events)."""
+        reply, failed = run_opencode(f"{SYSTEM_PROMPT}\n\n{prompt}")
+        if failed:
+            raise RuntimeError(reply)
+        return reply
+
 
 def _tasks_items():
     """Items tasks untuk envelope stage (teks hasil sudah diredaksi)."""
@@ -1010,11 +1019,24 @@ def try_plugins(text):
 
 
 def _speak_text(text):
-    """Versi bersih untuk TTS: buang markdown, batasi panjangnya."""
+    """Versi bersih untuk TTS: buang markdown; teks panjang diringkas ke
+    kalimat pertama yang bermakna agar TTS tidak membaca segalanya (Fase 3 Neon)."""
     t = re.sub(r"```.*?```", " ", text or "", flags=re.S)
     t = re.sub(r"[*_#`>]+", " ", t)
     t = re.sub(r"\s+", " ", t).strip()
-    return t[:600]
+    if len(t) <= 300:
+        return t
+    sents = re.split(r"(?<=[.!?])\s+", t)
+    out = ""
+    for s in sents:
+        if not s.strip():
+            continue
+        if len(out) + len(s) + 1 > 280 and out:
+            break
+        out = (out + " " + s.strip()).strip()
+        if len(out) >= 180:
+            break
+    return (out or t)[:300]
 
 
 def envelope(reply, type_="text", title="", items=None, url=""):
@@ -1066,8 +1088,8 @@ def ask_brain(text):
         return envelope(redact_secrets(task), "toast")
     plug = try_plugins(text)
     if plug is not None:
-        # try_plugins sudah mengembalikan envelope dict terstruktur
-        # (field teks diredaksi di sana) — jangan dibungkus ulang.
+        # Plugin rows (email/calendar) memanggil agent sendiri — jangan lewat
+        # jalur generic di bawah yang akan menimpa stage-nya dengan teks.
         return plug
 
     if pick_brain() == "echo":
