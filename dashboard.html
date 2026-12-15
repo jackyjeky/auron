@@ -425,8 +425,27 @@
   document.getElementById('modeLine').textContent = D.modeLabel || 'READY MODE';
   document.getElementById('dateLine').textContent = new Date().toLocaleDateString(D.language||'id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
   document.getElementById('chip').textContent = D.chip || '';
-  document.getElementById('connectors').innerHTML = (D.connectors||[]).map(c =>
-    `<div class="crow"><span class="dot ${c.online?'on':'off'}"></span>${c.name}</div>`).join('');
+  function renderConnectors(fishOnline){
+    const list = (D.connectors||[]).map(c => {
+      if(/fish/i.test(c.name)) return { ...c, online: !!fishOnline };
+      return c;
+    });
+    list.sort((a, b) => (b.online === true) - (a.online === true));
+    document.getElementById('connectors').innerHTML = list.map(c =>
+      `<div class="crow"><span class="dot ${c.online?'on':'off'}"></span>${escapeHtml(c.name)}</div>`).join('');
+  }
+  renderConnectors(false);
+  async function refreshFishConnector(){
+    let online = !!(VOICE.mode === 'fish' && VOICE.key && VOICE.ref);
+    if(!online){
+      try{
+        const r = await (await fetch('/voice_status')).json();
+        online = !!r.configured;
+      }catch(e){}
+    }
+    renderConnectors(online);
+    return online;
+  }
 
   /* ---------- Jam ---------- */
   const clockEl = document.getElementById('bigClock');
@@ -1237,8 +1256,9 @@
     fishKeyEl.value = VOICE.key || '';
     fishRefEl.value = VOICE.ref || '';
     fishStatus.textContent = VOICE.mode === 'fish'
-      ? (VOICE.key && VOICE.ref ? 'Fish siap — klik Tes suara.' : 'Isi API key + Reference ID dulu.')
-      : 'Mode browser gratis.';
+      ? (VOICE.key && VOICE.ref ? 'Fish ready — click Test voice.' : 'Fill API key + Reference ID first.')
+      : 'Free browser mode.';
+    refreshFishConnector();
   }
   document.querySelectorAll('[data-vmode]').forEach(b => b.addEventListener('click', () => { VOICE.mode = b.dataset.vmode; saveVoice(); markVoiceActive(); }));
   document.querySelectorAll('[data-fmodel]').forEach(b => b.addEventListener('click', () => { VOICE.model = b.dataset.fmodel; saveVoice(); markVoiceActive(); }));

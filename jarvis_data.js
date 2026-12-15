@@ -7,33 +7,33 @@ window.JARVIS_DATA = {
   modeLabel: "READY MODE · ENGLISH DEFAULT",
 
   connectors: [
-    { name: "OpenCode (otak)", online: true, note: "CLI terdeteksi — opencode run --standalone" },
-    { name: "Gmail (Google resmi)", online: true, note: "Terhubung — OAuth client sendiri (env var)" },
-    { name: "Calendar (Google resmi)", online: true, note: "Terhubung — OAuth client sendiri (env var)" },
-    { name: "Notion MCP", online: false, note: "Ada di opencode.json, masih disabled" },
-    { name: "Metricool MCP", online: false, note: "Ada di opencode.json, masih disabled" },
-    { name: "RevenueCat MCP", online: false, note: "Ada di opencode.json, masih disabled" },
+    { name: "AURON Brain (OpenCode)", online: true, note: "Detected — opencode run --standalone" },
+    { name: "Gmail (official Google)", online: true, note: "Connected — your own OAuth client (env var)" },
+    { name: "Calendar (official Google)", online: true, note: "Connected — your own OAuth client (env var)" },
     { name: "GitHub MCP (Tom)", online: true, note: "Connected — token from gh auth (env var)" },
-    { name: "Buffer MCP", online: false, note: "Ada di opencode.json, masih disabled" },
-    { name: "Meta Ads MCP", online: false, note: "Ada di opencode.json, masih disabled — verifikasi host di Meta" },
-    { name: "Fish Audio MCP", online: false, note: "Ada di opencode.json, masih disabled — butuh FISH_API_KEY" },
+    { name: "Fish Audio", online: false, note: "Status follows your VOICE panel — Fish voice ready when configured" },
+    { name: "Notion MCP", online: false, note: "In opencode.json, still disabled" },
+    { name: "Metricool MCP", online: false, note: "In opencode.json, still disabled" },
+    { name: "RevenueCat MCP", online: false, note: "In opencode.json, still disabled" },
+    { name: "Buffer MCP", online: false, note: "In opencode.json, still disabled" },
+    { name: "Meta Ads MCP", online: false, note: "In opencode.json, still disabled — verify host in Meta" },
   ],
 
   stats: [
-    { label: "Fokus hari ini", value: 0, display: "—" },
-    { label: "Inbox belum dibalas", value: 0, display: "—" },
-    { label: "Deadline minggu ini", value: 0, display: "—" },
+    { label: "Focus today", value: 0, display: "—" },
+    { label: "Unanswered inbox", value: 0, display: "—" },
+    { label: "Deadlines this week", value: 0, display: "—" },
   ],
 
   headline: [
-    { label: "Mode", value: "Siap proyek apa pun" },
-    { label: "Brief terakhir", value: "Belum jalan" },
-    { label: "MCP aktif", value: "3 / 16" },
+    { label: "Mode", value: "Ready for any project" },
+    { label: "Last brief", value: "Not run yet" },
+    { label: "Active MCPs", value: "3 / 16" },
   ],
 
   chip: "Gmail + Calendar online — window control active — enable one more MCP per project",
 
-  ticker: "JARVIS OVERKILL siap • Mode draft-only • Tidak ada email terkirim tanpa izin • Ubah data di jarvis_data.js • ",
+  ticker: "AURON ready • Draft-only mode • Nothing is sent without permission • Edit jarvis_data.js • ",
 
   brief: [
     "Good morning, Jack.",
@@ -44,19 +44,19 @@ window.JARVIS_DATA = {
   ],
 
   activity: [
-    "jarvis_data.js dimuat",
-    "OpenCode terdeteksi sebagai otak (opencode run --standalone)",
-    "Gmail MCP: online — inbox terbaca (tes 11 Des 2026)",
-    "Calendar MCP: online — agenda terbaca (tes 11 Des 2026)",
-    "Notion MCP: offline — disabled di opencode.json",
-    "Metricool MCP: offline — disabled di opencode.json",
+    "jarvis_data.js loaded",
+    "OpenCode detected as brain (opencode run --standalone)",
+    "Gmail MCP: online — inbox readable (tested 11 Dec 2026)",
+    "Calendar MCP: online — agenda readable (tested 11 Dec 2026)",
     "GitHub MCP: online — repos readable (token from gh auth)",
-    "Menunggu brief / perintah suara…",
+    "Notion MCP: offline — disabled in opencode.json",
+    "Metricool MCP: offline — disabled in opencode.json",
+    "Waiting for a brief / voice command…",
   ],
 
   priorities: [
-    "Kasih proyek pertama (nama + tujuan + lokasi file), Jarvis yang buat konteksnya",
-    "Aktifkan MCP sesuai kebutuhan proyek itu di opencode.json, login, tes read-only",
-    "Lanjut kerjakan tugasnya — prioritas ditentukan per proyek, bukan dikunci dari awal",
+    "Give me a first project (name + goal + file location) — Auron builds its context",
+    "Enable the MCP that project needs in opencode.json, sign in, run a read-only test",
+    "Do the work — priorities are set per project, never locked upfront",
   ],
 };
