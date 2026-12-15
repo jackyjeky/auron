@@ -4,6 +4,7 @@ window.JARVIS_DATA = {
   owner: "Jack",
   greeting: "Welcome back, Jack. Here's your brief.",
   language: "en-US",
+  modeLabel: "READY MODE · ENGLISH DEFAULT",
 
   connectors: [
     { name: "OpenCode (otak)", online: true, note: "CLI terdeteksi — opencode run --standalone" },
@@ -12,7 +13,7 @@ window.JARVIS_DATA = {
     { name: "Notion MCP", online: false, note: "Ada di opencode.json, masih disabled" },
     { name: "Metricool MCP", online: false, note: "Ada di opencode.json, masih disabled" },
     { name: "RevenueCat MCP", online: false, note: "Ada di opencode.json, masih disabled" },
-    { name: "GitHub MCP (Tom)", online: false, note: "Ada di opencode.json, masih disabled" },
+    { name: "GitHub MCP (Tom)", online: true, note: "Connected — token from gh auth (env var)" },
     { name: "Buffer MCP", online: false, note: "Ada di opencode.json, masih disabled" },
     { name: "Meta Ads MCP", online: false, note: "Ada di opencode.json, masih disabled — verifikasi host di Meta" },
     { name: "Fish Audio MCP", online: false, note: "Ada di opencode.json, masih disabled — butuh FISH_API_KEY" },
@@ -27,7 +28,7 @@ window.JARVIS_DATA = {
   headline: [
     { label: "Mode", value: "Siap proyek apa pun" },
     { label: "Brief terakhir", value: "Belum jalan" },
-    { label: "MCP aktif", value: "2 / 16" },
+    { label: "MCP aktif", value: "3 / 16" },
   ],
 
   chip: "Gmail + Calendar online — window control active — enable one more MCP per project",

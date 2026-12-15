@@ -218,13 +218,14 @@
   <div id="bigClock">--:--:--</div>
   <div id="dateLine"></div>
   <div id="greeting"></div>
+  <div class="dim" style="font-size:11px" id="modeLine">READY MODE</div>
 </div>
 
 <!-- METADATA VERTIKAL -->
 <div class="hud" id="meta">
   <div class="row"><span class="k">LOC</span><span class="v" id="metaLoc">JAKARTA · ID</span></div>
   <div class="row"><span class="k">NET</span><span class="v">SECURE</span></div>
-  <div class="row"><span class="k">MODE</span><span class="v">SIAP PROYEK</span></div>
+  <div class="row"><span class="k">MODE</span><span class="v">READY</span></div>
   <div class="row"><span class="k">UP</span><span class="v" id="metaUptime">--:--:--</span></div>
   <div id="chip"></div>
 </div>
@@ -237,10 +238,10 @@
   <div id="coreState">Standby</div>
   <div id="coreHint">Tap to wake · or say “Auron”</div>
   <div id="tryRow">
-    <button class="tryBtn" data-q="Apa agenda saya hari ini?">“Agenda hari ini?”</button>
-    <button class="tryBtn" data-q="Sebutkan 3 email terakhir di inbox saya">“3 email terakhir?”</button>
-    <button class="tryBtn" data-q="Jalankan morning brief saya">“Morning brief”</button>
-    <button class="tryBtn" data-q="daftar window">“Window apa saja terbuka?”</button>
+    <button class="tryBtn" data-q="What's on my agenda today?">“What's on today?”</button>
+    <button class="tryBtn" data-q="Show my 3 most recent emails">“Latest 3 emails?”</button>
+    <button class="tryBtn" data-q="Run my morning brief">“Morning brief”</button>
+    <button class="tryBtn" data-q="list windows">“Which windows are open?”</button>
   </div>
 </div>
 
@@ -421,6 +422,7 @@
 
   /* ---------- Data statis ---------- */
   document.getElementById('greeting').textContent = D.greeting || '';
+  document.getElementById('modeLine').textContent = D.modeLabel || 'READY MODE';
   document.getElementById('dateLine').textContent = new Date().toLocaleDateString(D.language||'id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
   document.getElementById('chip').textContent = D.chip || '';
   document.getElementById('connectors').innerHTML = (D.connectors||[]).map(c =>

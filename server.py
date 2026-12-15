@@ -99,8 +99,8 @@ def _read_user_env():
 SYSTEM_PROMPT = (
     "You are AURON, the user's all-powerful agent in OpenCode (read this project's AGENTS.md for the full rules). "
     "Carry out the command below TO COMPLETION with tools (shell/read/write/edit/web/enabled MCP), "
-    "then verify the result by reading the output/file, then report only the final result briefly in English "
-    "(or Indonesian if the user wrote in Indonesian). "
+    "then verify the result by reading the output/file, then report only the final result briefly in ENGLISH "
+    "(always English, even if the user wrote in Indonesian — your voice is English). "
     "NEVER stop at intent ('I'll run it...') without a tool call in the same run — that counts as failure. "
     "No introductions, no AGENTS.md summaries, no clarifying questions when the command is clear. "
     "Forbidden without explicit user approval: sending email, posting, paying/ad spend, permanent delete, shutdown/restart. "
@@ -296,15 +296,16 @@ def run_window_ctl(action, app=""):
 def try_window_command(text):
     t = text.strip()
     low = t.lower()
-    if re.search(r"\b(daftar|list|lihat|tampilkan)\b.{0,30}\b(window|jendela|aplikasi|app)\b", low) \
-            or "window apa" in low or "jendela apa" in low or "aplikasi apa" in low:
+    if re.search(r"\b(daftar|list|lihat|tampilkan|show)\b.{0,30}\b(window|jendela|aplikasi|app)\b", low) \
+            or "window apa" in low or "jendela apa" in low or "aplikasi apa" in low \
+            or "what windows" in low or "open windows" in low:
         r = run_window_ctl("list")
         if not r or "windows" not in r:
-            return "Gagal membaca daftar window."
+            return "Failed to read the window list."
         wins = r["windows"] or []
         if not wins:
-            return "Tidak ada window terbuka."
-        return "Window terbuka: " + "; ".join(f"{w['process']} — {w['title']}" for w in wins[:15]) + "."
+            return "No windows are open."
+        return "Open windows: " + "; ".join(f"{w['process']} — {w['title']}" for w in wins[:15]) + "."
     action = None
     if re.search(r"\bsnap\b", low) or (re.search(r"\b(geser|pindah|letakkan|taruh)\b", low) and ("kiri" in low or "kanan" in low)):
         action = "snapLeft" if "kiri" in low else ("snapRight" if "kanan" in low else None)
@@ -326,17 +327,17 @@ def try_window_command(text):
     app = app.strip(" .!?")
     app = re.sub(r"^(tolong|please|window|jendela|aplikasi|app)\s+", "", app, flags=re.I)
     app = re.sub(r"\s+(window|jendela|aplikasi|app)$", "", app.strip(), flags=re.I).strip(" .!?")
-    labels = {"minimize": "diminimalkan", "maximize": "dimaksimalkan", "restore": "dipulihkan",
-              "snapLeft": "di-snap ke kiri", "snapRight": "di-snap ke kanan", "focus": "difokuskan"}
+    labels = {"minimize": "minimized", "maximize": "maximized", "restore": "restored",
+              "snapLeft": "snapped left", "snapRight": "snapped right", "focus": "focused"}
     r = run_window_ctl(action, app)
     if r is None:
-        return "Gagal menjalankan kontrol window."
+        return "Failed to run the window control."
     name = r.get("app") or app or "window"
     if r.get("ok"):
-        return f"Sudah: {name} {labels[action]} (terverifikasi — {r.get('detail', '')})."
+        return f"Done: {name} {labels[action]} (verified — {r.get('detail', '')})."
     if r.get("detail"):
-        return f"Belum terverifikasi: {name} {labels[action]} — hasil baca-balik: {r['detail']}."
-    return f"Belum: {r.get('message') or 'aksi tidak terverifikasi'}."
+        return f"Not verified yet: {name} {labels[action]} — read-back: {r['detail']}."
+    return f"Not done: {r.get('message') or 'action not verified'}."
 
 
 # --------------------------------------------------------------------------
@@ -398,13 +399,13 @@ def try_local_open(text):
     t = text.strip()
     open_explorer = lambda: subprocess.Popen(["explorer.exe"], cwd=ROOT)
     if re.search(r"\b(explorer|file explorer|penjelajah file)\b", t, re.I) and \
-            re.search(r"\b(buka|bukakan|open|jalankan|tampilkan)\b", t, re.I):
+            re.search(r"\b(buka|bukakan|open|jalankan|tampilkan|launch|show)\b", t, re.I):
         try:
             open_explorer()
-            return "Sudah kubuka."
+            return "Opened."
         except Exception as e:
-            print(f"[jarvis] gagal buka explorer: {e}", file=sys.stderr)
-            return "Gagal membuka Explorer."
+            print(f"[jarvis] failed to open explorer: {e}", file=sys.stderr)
+            return "Couldn't open Explorer."
     m = re.match(r"^(?:buka|bukakan|open|jalankan|tampilkan)\s+(?:folder\s+|file\s+|direktori\s+)?(.+)$", t, re.I)
     if not m:
         return None
@@ -412,17 +413,17 @@ def try_local_open(text):
     if target.lower() in ("file", "folder", "direktori", "explorer", "file explorer"):
         try:
             open_explorer()
-            return "Sudah kubuka."
+            return "Opened."
         except Exception:
-            return "Gagal membuka Explorer."
+            return "Couldn't open Explorer."
     if target.lower().startswith(("http://", "https://", "www.")):
         url = target if ":" in target else "https://" + target
         try:
             os.startfile(url)
-            return "Sudah kubuka."
+            return "Opened."
         except Exception as e:
-            print(f"[jarvis] gagal buka URL: {e}", file=sys.stderr)
-            return "Gagal membuka URL."
+            print(f"[jarvis] failed to open URL: {e}", file=sys.stderr)
+            return "Couldn't open the URL."
     p = Path(target).expanduser()
     candidates = [p] if p.is_absolute() else [ROOT / p, Path.cwd() / p]
     for c in candidates:
@@ -433,9 +434,9 @@ def try_local_open(text):
                 else:
                     os.startfile(str(c))
             except Exception as e:
-                print(f"[jarvis] gagal buka {c}: {e}", file=sys.stderr)
-                return f"Gagal membuka: {c.name}"
-            return f"Sudah kubuka: {c.name}"
+                print(f"[jarvis] failed to open {c}: {e}", file=sys.stderr)
+                return f"Couldn't open: {c.name}"
+            return f"Opened: {c.name}"
     folder_aliases = {
         "dokumen": "Documents", "documents": "Documents",
         "unduhan": "Downloads", "downloads": "Downloads",
@@ -450,17 +451,17 @@ def try_local_open(text):
         folder = Path.home() / folder_aliases[key] if folder_aliases[key] else Path.home()
         if folder.is_dir():
             subprocess.Popen(["explorer.exe", str(folder)])
-            return f"Sudah kubuka: {folder.name or 'Home'}"
+            return f"Opened: {folder.name or 'Home'}"
     app = find_app(target)
     if app is not None:
         try:
             _launch_resolved(app)
-            return f"Sudah kubuka: {app.stem}"
+            return f"Opened: {app.stem}"
         except Exception as e:
-            print(f"[jarvis] gagal buka app {app}: {e}", file=sys.stderr)
-            return f"Gagal membuka app: {target}"
+            print(f"[jarvis] failed to open app {app}: {e}", file=sys.stderr)
+            return f"Couldn't open the app: {target}"
     if " " not in target or any(ch in target for ch in "\\/") or "." in Path(target).name:
-        return f"'{target}' tidak ketemu sebagai app/folder di PC ini — cek ejaannya atau sebutkan path-nya."
+        return f"'{target}' wasn't found as an app/folder on this PC — check the spelling or give the path."
     return None
 
 
@@ -540,10 +541,10 @@ def try_instant_action(text):
     low = t.lower()
     now = datetime.now()
 
-    if re.search(r"\b(jam berapa|pukul berapa|sekarang jam|waktu sekarang)\b", low):
-        return f"Sekarang jam {now:%H:%M:%S}, {now:%A, %d %B %Y}."
-    if re.search(r"\btanggal (hari ini|berapa|sekarang)\b", low):
-        return f"Hari ini {now:%A, %d %B %Y}."
+    if re.search(r"\b(jam berapa|pukul berapa|sekarang jam|waktu sekarang|what time|current time)\b", low):
+        return f"It's {now:%H:%M:%S} on {now:%A, %d %B %Y}."
+    if re.search(r"\btanggal (hari ini|berapa|sekarang)\b|\b(today'?s date|what date|what day)\b", low):
+        return f"Today is {now:%A, %d %B %Y}."
 
     m = re.search(r"volume.{0,20}?(naik|turun|tambah|kurang|up|down)\s*(?:sebesar\s*)?(\d{1,3})?\s*%?", low) or \
         re.search(r"(naik|turun|tambah|kurang|up|down).{0,20}?volume\s*(?:sebesar\s*)?(\d{1,3})?\s*%?", low)
@@ -552,14 +553,14 @@ def try_instant_action(text):
     if setm and ("volume" in low or "suara" in low):
         cur = _vol_get()
         if cur is None:
-            return "Volume tidak terbaca di PC ini (endpoint audio tidak tersedia)."
+            return "Volume isn't readable on this PC (audio endpoint unavailable)."
         target = int(setm.group(1))
         got = _vol_set(target)
         if got is None:
-            return f"Volume tidak berubah (sebelumnya {int(cur)}%, target {target}%) — setter gagal di PC ini."
+            return f"Volume unchanged (was {int(cur)}%, target {target}%) — the setter failed on this PC."
         if abs(got - target) <= 2:
-            return f"Volume diset ke {target}% — terverifikasi sekarang {int(got)}%."
-        return f"Volume BELUM berubah ke target: sebelumnya {int(cur)}%, sekarang masih {int(got)}% (target {target}%) — endpoint audio PC ini tidak mau berubah."
+            return f"Volume set to {target}% — verified at {int(got)}%."
+        return f"Volume has NOT reached the target: was {int(cur)}%, still {int(got)}% (target {target}%) — this PC's audio endpoint won't budge."
     if m and ("volume" in low or "suara" in low):
         cur = _vol_get()
         if cur is None:
@@ -569,29 +570,29 @@ def try_instant_action(text):
         target = cur + delta if word in ("naik", "tambah", "up") else cur - delta
         got = _vol_set(int(target))
         if got is None:
-            return f"Volume tidak berubah (sebelumnya {int(cur)}%) — setter gagal di PC ini."
+            return f"Volume unchanged (was {int(cur)}%) — the setter failed on this PC."
         if abs(got - cur) <= 0.5 and abs(got - target) > 2:
-            return f"Volume BELUM berubah: sebelumnya {int(cur)}%, sekarang masih {int(got)}% (targetnya {int(target)}%) — endpoint audio PC ini tidak mau berubah."
-        return f"Volume sekarang {int(got)}% (sebelumnya {int(cur)}%)."
-    if re.search(r"\bvolume berapa\b|\bberapa volume", low):
+            return f"Volume has NOT changed: was {int(cur)}%, still {int(got)}% (target {int(target)}%) — this PC's audio endpoint won't budge."
+        return f"Volume is now {int(got)}% (was {int(cur)}%)."
+    if re.search(r"\bvolume berapa\b|\bberapa volume|\bwhat.*volume|\bvolume level\b", low):
         cur = _vol_get()
-        return f"Volume sekarang {int(cur)}%." if cur is not None else "Volume tidak terbaca di PC ini."
+        return f"Volume is {int(cur)}%." if cur is not None else "Volume isn't readable on this PC."
     if re.search(r"\b(mute|diamkan|senyapkan)\b", low):
         got = _vol_set(0)
         if got is None:
-            return "Gagal mute."
+            return "Mute failed."
         chk = _vol_get()
-        return f"Volume dimute — terverifikasi sekarang {int(chk)}%." if chk is not None else "Volume dimute (tidak terverifikasi)."
+        return f"Muted — verified at {int(chk)}%." if chk is not None else "Muted (unverified)."
     if re.search(r"\bunmute\b|\bhidupkan suara\b", low):
         got = _vol_set(50)
-        return f"Suara dihidupkan, volume {int(got)}%." if got is not None else "Gagal unmute."
+        return f"Sound on, volume {int(got)}%." if got is not None else "Unmute failed."
 
-    if re.search(r"\b(kunci (layar|pc|komputer)|lock (screen|pc)|kunci sekarang)\b", low):
+    if re.search(r"\b(kunci (layar|pc|komputer)|lock (screen|pc|this)|lock now|kunci sekarang)\b", low):
         try:
             _run(_ps("rundll32.exe user32.dll,LockWorkStation"), timeout=20)
-            return "Layar dikunci."
+            return "Screen locked."
         except Exception:
-            return "Gagal mengunci layar."
+            return "Couldn't lock the screen."
 
     if re.search(r"\b(screenshot|tangkapan layar|potret layar|capture layar|ambil gambar layar)\b", low):
         shotdir = ROOT / "screenshots"
@@ -607,10 +608,10 @@ def try_instant_action(text):
                 f"$bmp.Save('{out}'); $g.Dispose(); $bmp.Dispose()"), timeout=30)
             if out.is_file():
                 log_undo({"action": "screenshot", "file": str(out)})
-                return f"Screenshot disimpan: {out}."
-            return "Gagal membuat screenshot."
+                return f"Screenshot saved: {out}."
+            return "Couldn't take a screenshot."
         except Exception:
-            return "Gagal membuat screenshot."
+            return "Couldn't take a screenshot."
 
     if re.search(r"\b(brightness|kecerahan)\b.*\b(naik|turun|tambah|kurang|up|down)\b", low) or \
             re.search(r"\b(naik|turun|tambah|kurang|up|down)\b.*\b(brightness|kecerahan)\b", low):
@@ -624,28 +625,28 @@ def try_instant_action(text):
             # Verifikasi baca current brightness
             got = _run(_ps("(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightness).CurrentBrightness"), timeout=20)
             val = (got.stdout or "").strip()
-            return f"Brightness {sign}{delta}% diterapkan — terverifikasi sekarang {val}%." if val.isdigit() else f"Brightness {sign}{delta}% diterapkan (tidak terverifikasi)."
+            return f"Brightness {sign}{delta}% applied — verified at {val}%." if val.isdigit() else f"Brightness {sign}{delta}% applied (unverified)."
         except Exception:
-            return "Brightness tidak bisa diubah di PC ini (WMI tidak tersedia)."
+            return "Brightness can't be changed on this PC (WMI unavailable)."
 
     if re.search(r"\b(clipboard|papan klip|salin|copy).{0,25}\b(isi|apa|konten|teks)\b|\b(isi|konten) clipboard\b", low):
         try:
             out = _run(_ps("Get-Clipboard -Raw"), timeout=20)
             txt = (out.stdout or "").strip()
             if not txt:
-                return "Clipboard kosong."
-            return "Isi clipboard: " + redact_secrets(txt[:600])
+                return "Clipboard is empty."
+            return "Clipboard contents: " + redact_secrets(txt[:600])
         except Exception:
-            return "Clipboard tidak terbaca."
+            return "Couldn't read the clipboard."
     cm = re.match(r"^(?:salin|copy)(?:kan)?\s+(?:ke clipboard\s*)?[:\-]?\s+(.+)$", t, re.I | re.S)
     if cm:
         txt = cm.group(1).strip()
         try:
             _run(_ps(f"Set-Clipboard -Value {json.dumps(txt)}"), timeout=20)
             log_undo({"action": "clipboard_set", "preview": txt[:80]})
-            return "Sudah disalin ke clipboard."
+            return "Copied to the clipboard."
         except Exception:
-            return "Gagal menyalin ke clipboard."
+            return "Couldn't copy to the clipboard."
 
     if re.search(r"\b(pause|putar|play|stop|next|prev|berikutnya|sebelumnya|lagu berikutnya)\b.{0,20}\b(musik|lagu|video|spotify|youtube|media)\b", low) or \
             re.search(r"\b(media|musik)\b.{0,20}\b(pause|putar|play|stop|next|prev)\b", low):
@@ -655,38 +656,38 @@ def try_instant_action(text):
         word = next((k for k in vk if re.search(rf"\b{k}\b", low)), "pause")
         try:
             _run(_ps(f"$s=New-Object -ComObject WScript.Shell; $s.SendKeys('{{VK_{vk[word]}}}')"), timeout=20)
-            return f"Media: {word} dikirim."
+            return f"Media: {word} sent."
         except Exception:
-            return "Kontrol media gagal."
+            return "Media control failed."
 
     if re.search(r"\b(undo|urungkan|batalkan terakhir|balik(?:kan)?)\b", low):
         hist = [e for e in read_undo() if e.get("action") in ("file_create", "file_move", "file_rename", "clipboard_set", "screenshot")]
         if not hist:
-            return "Belum ada aksi yang bisa di-undo di log."
+            return "Nothing to undo in the log yet."
         last = hist[-1]
         try:
             if last["action"] == "file_create" and Path(last.get("file", "")).is_file():
                 Path(last["file"]).unlink()
-                return f"Undo: file dibuat '{last['file']}' dihapus."
+                return f"Undone: created file '{last['file']}' deleted."
             if last["action"] in ("file_move", "file_rename") and Path(last.get("to", "")).exists() and last.get("from"):
                 shutil.move(last["to"], last["from"])
-                return f"Undo: '{last['to']}' dikembalikan ke '{last['from']}'."
+                return f"Undone: '{last['to']}' moved back to '{last['from']}'."
             if last["action"] == "screenshot" and Path(last.get("file", "")).exists():
-                return f"Screenshot terakhir: {last['file']} (file tidak dihapus otomatis — undo hanya untuk file buat/pindah)."
-            return "Aksi terakhir tidak bisa di-undo otomatis."
+                return f"Last screenshot: {last['file']} (not auto-deleted — undo covers created/moved files)."
+            return "The last action can't be undone automatically."
         except Exception as e:
-            return f"Undo gagal: {e}"
+            return f"Undo failed: {e}"
 
     if re.search(r"\bshutdown\b|\brestart\b|\bmatikan (pc|komputer)\b|\bhidupkan ulang\b", low):
-        return "Diblokir: shutdown/restart butuh approval eksplisitmu. Bilang 'iya shutdown sekarang' kalau memang mau."
-    if re.search(r"\biya shutdown\b|\bshutdown sekarang\b", low):
-        return "Approval shutdown diterima — tapi server saya matikan dulu sebelum eksekusi? Jawab 'shutdown FINAL' untuk menjalankan."
+        return "Blocked: shutdown/restart needs your explicit approval. Say 'yes shutdown now' if you really mean it."
+    if re.search(r"\biya shutdown\b|\bshutdown sekarang\b|\byes shutdown now\b", low):
+        return "Shutdown approval received — reply 'shutdown FINAL' to execute."
     if re.search(r"\bshutdown final\b", low):
         try:
             subprocess.Popen(["shutdown", "/s", "/t", "5"])
-            return "Shutdown dijadwalkan 5 detik lagi (batalkan: shutdown /a)."
+            return "Shutdown scheduled in 5 seconds (cancel: shutdown /a)."
         except Exception:
-            return "Gagal shutdown."
+            return "Shutdown failed."
 
     return None
 
@@ -906,20 +907,20 @@ def try_task_command(text):
         body_text = mm.group(1).strip()
         if body_text:
             t = create_task(body_text)
-            return f"Tugas {t['id']} dibuat dan jalan di background. Hasilnya bisa kamu cek nanti (bilang 'daftar tugas')."
-    if re.search(r"\b(daftar|list|lihat).{0,20}\btugas\b", low) or low in ("tugas", "tasks"):
+            return f"Task {t['id']} created and running in the background. Check it later ('list tasks')."
+    if re.search(r"\b(daftar|list|lihat|show)\b.{0,20}\b(tugas|tasks?)\b", low) or low in ("tugas", "tasks"):
         items = list_tasks()
         if not items:
-            return "Belum ada background task."
+            return "No background tasks yet."
         out = []
         for t in items[:10]:
             res = (" — " + (t.get("result") or "")[:140].replace("\n", " ")) if t.get("result") else ""
             out.append(f"{t['id']} [{t.get('status')}] {t.get('text','')[:80]}{res}")
-        return "Daftar tugas:\n" + "\n".join(out)
+        return "Tasks:\n" + "\n".join(out)
     cm = re.search(r"\b(batalkan|stop|cancel).{0,20}\b(task|tugas)\s*(task-[\w-]+)?", low)
     if cm and ("task-" in low):
         tid = re.search(r"task-[\w-]+", low).group(0)
-        return f"Tugas {tid} dibatalkan." if cancel_task(tid) else f"Tugas {tid} tidak ditemukan / sudah selesai."
+        return f"Task {tid} cancelled." if cancel_task(tid) else f"Task {tid} not found / already finished."
     return None
 
 
@@ -1060,9 +1061,9 @@ def _is_clipboard_read(text):
 def ask_brain(text):
     """Return envelope dict (kontrak baru). Handler /ask meneruskannya apa adanya."""
     low = text.strip().lower()
-    if re.search(r"\b(daftar|list|lihat)\b.{0,20}\btugas\b", low) or low.strip() in ("daftar tugas", "list tugas"):
+    if re.search(r"\b(daftar|list|lihat|show)\b.{0,20}\b(tugas|tasks?)\b", low) or low.strip() in ("daftar tugas", "list tugas", "list tasks"):
         items = _tasks_items()
-        return envelope("Belum ada background task." if not items else f"{len(items)} background task.",
+        return envelope("No background tasks yet." if not items else f"{len(items)} background tasks.",
                         "tasks", "BACKGROUND TASKS", items)
     win = try_window_command(text)
     if win is not None:
@@ -1093,8 +1094,8 @@ def ask_brain(text):
         return plug
 
     if pick_brain() == "echo":
-        return envelope(f"[Mode echo — opencode CLI tidak terbaca server] Pertanyaanmu: {text}\n"
-                        "Pastikan `opencode` ada di PATH (atau pasang @opencode/cli), lalu restart server.", "text")
+        return envelope(f"[Echo mode — the opencode CLI isn't visible to the server] Your question: {text}\n"
+                        "Make sure `opencode` is on PATH (or install @opencode/cli), then restart the server.", "text")
 
     prompt = f"{SYSTEM_PROMPT}\n\nPERINTAH USER (kerjakan sekarang):\n{text}"
     reply, failed = run_opencode(prompt)
@@ -1243,7 +1244,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/ask":
             text = str(body.get("text", "")).strip()
             if not text:
-                self._send(400, json.dumps({"error": "text kosong"}))
+                self._send(400, json.dumps({"error": "empty text"}))
                 return
             env = ask_brain(text)
             if not isinstance(env, dict):
@@ -1253,7 +1254,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/tasks":
             text = str(body.get("text", "")).strip()
             if not text:
-                self._send(400, json.dumps({"error": "text kosong"}))
+                self._send(400, json.dumps({"error": "empty text"}))
                 return
             t = create_task(text)
             self._send(200, json.dumps({"task": {k: t.get(k) for k in ("id", "text", "status", "created")}}, ensure_ascii=False))

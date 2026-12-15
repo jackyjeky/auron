@@ -14,9 +14,9 @@ import re
 
 def _want(text):
     low = text.strip().lower()
-    if re.search(r"\b(email|inbox|surat)\b", low) and re.search(r"\b(terakhir|terbaru|semua|daftar|tampilkan|baca|list)\b", low):
+    if re.search(r"\b(email|inbox|mail|surat)\b", low) and re.search(r"\b(terakhir|terbaru|semua|daftar|tampilkan|baca|list|show|latest|recent|most)\b", low):
         return "email"
-    if re.search(r"\b(agenda|jadwal|kalender|calendar|acara hari ini|meeting hari ini)\b", low):
+    if re.search(r"\b(agenda|jadwal|kalender|calendar|acara hari ini|meeting hari ini|what'?s on|today'?s agenda|schedule today)\b", low):
         return "calendar"
     return None
 
@@ -24,18 +24,18 @@ def _want(text):
 def _agent_prompt(kind, n=8):
     if kind == "email":
         return (
-            "Gunakan tool Gmail MCP (search/list threads) untuk membaca "
-            f"{n} email terakhir di inbox. Balas HANYA dengan JSON array (tanpa teks lain, tanpa code fence) "
-            'dengan field: [{"from":"...","subject":"...","time":"...","snippet":"..."}]. '
-            "Snippet maksimal 160 karakter. Jangan kirim/ubah apa pun."
+            "Use the Gmail MCP tools (search/list threads) to read the "
+            f"most recent {n} emails in the inbox. Reply with ONLY a JSON array (no other text, no code fence) "
+            'with fields: [{"from":"...","subject":"...","time":"...","snippet":"..."}]. '
+            "Snippet max 160 characters. Never send or change anything."
         )
     return (
-        "Gunakan tool Google Calendar MCP (list events / events hari ini) untuk membaca agenda HARI INI "
-        "(timezone Asia/Jakarta). WAJIB panggil tool-nya dulu. "
-        'Kalau ada acara: balas HANYA JSON array [{"when":"HH:MM-HH:MM","title":"<judul>","now":false}] '
-        "(now=true hanya untuk acara yang sedang berlangsung sekarang). "
-        "Kalau tidak ada acara: balas persis [] (array kosong). Jangan ubah apa pun. "
-        "Tanpa teks tambahan, tanpa code fence."
+        "Use the Google Calendar MCP tools (list events / today's events) to read TODAY's agenda "
+        "(Asia/Jakarta timezone). You MUST call the tool first. "
+        'If there are events: reply with ONLY a JSON array [{"when":"HH:MM-HH:MM","title":"<title>","now":false}] '
+        "(now=true only for an event happening right now). "
+        "If there are none: reply exactly [] (empty array). Change nothing. "
+        "No extra text, no code fence."
     )
 
 
@@ -46,9 +46,9 @@ def handle(text, jarvis):
     try:
         raw = jarvis.ask_agent(_agent_prompt(kind))
     except Exception as e:
-        return {"reply": f"Gagal membaca {'email' if kind=='email' else 'kalender'}: {e}", "type": "toast"}
+        return {"reply": f"Couldn't read {'email' if kind=='email' else 'calendar'}: {e}", "type": "toast"}
     if not raw or not str(raw).strip():
-        return {"reply": "Tidak ada data yang terbaca (MCP belum login / kosong).", "type": "toast"}
+        return {"reply": "No data could be read (MCP not signed in / empty).", "type": "toast"}
     # Ekstrak array JSON dari balasan agent (tahan code fence / teks pengantar)
     import json as _json
     s = str(raw)
@@ -70,29 +70,29 @@ def handle(text, jarvis):
             continue
     if not candidates:
         # Tidak ada JSON array sama sekali -> teks jujur (tidak dikarang)
-        return {"reply": s.strip()[:2000], "type": "text", "title": "INBOX TERAKHIR" if kind == "email" else "AGENDA"}
+        return {"reply": s.strip()[:2000], "type": "text", "title": "LATEST INBOX" if kind == "email" else "AGENDA"}
     if candidates and not items:
         # Ada array ter-parse tapi kosong = memang tidak ada agenda/email
         if kind == "calendar":
-            return {"reply": "Tidak ada agenda hari ini.", "type": "calendar",
-                    "title": "AGENDA HARI INI", "items": []}
-        return {"reply": "Tidak ada email terakhir.", "type": "email",
-                "title": "INBOX TERAKHIR", "items": []}
+            return {"reply": "No events today.", "type": "calendar",
+                    "title": "TODAY'S AGENDA", "items": []}
+        return {"reply": "No recent emails.", "type": "email",
+                "title": "LATEST INBOX", "items": []}
     if kind == "email":
         clean = [{
-            "from": str(it.get("from") or it.get("sender") or "(tanpa pengirim)"),
-            "subject": str(it.get("subject") or it.get("title") or "(tanpa subjek)"),
+            "from": str(it.get("from") or it.get("sender") or "(no sender)"),
+            "subject": str(it.get("subject") or it.get("title") or "(no subject)"),
             "time": str(it.get("time") or it.get("date") or ""),
             "snippet": str(it.get("snippet") or it.get("body") or "")[:400],
             "url": str(it.get("url") or ""),
         } for it in items]
-        return {"reply": f"{len(clean)} email terakhir.", "type": "email",
-                "title": "INBOX TERAKHIR", "items": clean}
+        return {"reply": f"{len(clean)} latest emails.", "type": "email",
+                "title": "LATEST INBOX", "items": clean}
     clean = [{
         "when": str(it.get("when") or it.get("time") or ""),
         "title": str(it.get("title") or it.get("what") or ""),
         "now": bool(it.get("now")),
         "where": str(it.get("where") or it.get("location") or ""),
     } for it in items]
-    return {"reply": f"{len(clean)} agenda hari ini." if clean else "Tidak ada agenda hari ini.",
-            "type": "calendar", "title": "AGENDA HARI INI", "items": clean}
+    return {"reply": f"{len(clean)} events today." if clean else "No events today.",
+            "type": "calendar", "title": "TODAY'S AGENDA", "items": clean}
