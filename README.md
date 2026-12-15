@@ -28,12 +28,36 @@ MCP resmi Google, window control terverifikasi, instant actions, background task
 | **Keamanan** | redaksi OTP/kartu/API key/token di semua balasan; draft-only untuk eksternal; approval wajib untuk shutdown/restart/hapus permanen/kirim/posting/bayar; localhost-only; secret hanya lewat env var (`GOOGLE_MCP_CLIENT_ID/SECRET`, `GITHUB_PERSONAL_ACCESS_TOKEN`, `FISH_API_KEY`, `JARVIS_MODEL`) |
 | **HUD data real** | status sistem (CPU/mem/disk/uptime/proses dari OS), cuaca Open-Meteo, daftar window live, status connector dari `jarvis_data.js` |
 
-## Menjalankan
+## Quick start (satu perintah)
+
+Di Windows PowerShell, dari folder mana saja — semua (clone + cek dependensi + template env) beres dalam satu baris:
+
+```powershell
+irm https://raw.githubusercontent.com/jackyjeky/jarvis-overkill/main/install.ps1 | iex
+```
+
+Lalu jalankan:
+
+```powershell
+cd $HOME\jarvis-overkill
+.\start.ps1            # server + Chrome App Mode (window app, tanpa tab)
+# atau: double-click "Jarvis App Mode.cmd"
+```
+
+Matikan kapan saja: `.\stop.ps1`
+
+Prasyarat (diperiksa `install.ps1`, tidak di-install diam-diam): Python 3.11+, Git,
+OpenCode (`npm i -g opencode-ai`), Chrome (voice input; Firefox bisa untuk teks).
+Secret tidak pernah ditulis oleh installer — Gmail/Calendar butuh OAuth client milikmu sendiri
+(3 langkah di bawah, sekali saja).
+
+## Menjalankan (manual)
 
 Butuh: Windows, Python 3.11+, OpenCode (`opencode` di PATH), Chrome (untuk voice input).
 
 ```powershell
-cd jarvis
+git clone https://github.com/jackyjeky/jarvis-overkill.git
+cd jarvis-overkill
 python server.py
 ```
 
@@ -68,19 +92,43 @@ bukan khusus Claude. Setup sekali (akun pribadimu, gratis, tanpa verifikasi app)
 
 Docs resmi: https://developers.google.com/workspace/guides/configure-mcp-servers
 
+## Ekosistem (semua sudah di repo ini)
+
+Clone repo = dapat semuanya. Tidak ada file eksternal wajib selain OpenCode + Chrome:
+
+| Komponen | File | Fungsi |
+|---|---|---|
+| Brain agen | `server.py` (→ `opencode run --standalone`) | Eksekusi tugas pakai tool + verifikasi; intent-only dipaksa eksekusi ulang |
+| HUD Voice Core | `dashboard.html` | Standby→Listening→Thinking→Speaking, status sistem, cuaca, connectors, Windows, SHOT, TASKS, LOOK |
+| Window control | `window_ctl.ps1` | minimise/maximise/restore/snap/focus/list per nama app, terverifikasi baca-balik |
+| Instant actions | `server.py` (`try_instant_action`) | jam, volume, brightness, media keys, lock, screenshot, clipboard, undo, shutdown guard |
+| Background tasks | `server.py` (`/tasks`) | tugas panjang jalan di latar, hasil tersimpan |
+| Routines | `server.py` (`/routines`, `routines.json`) | terjadwal (`every_minutes` / `at HH:MM`) — mis. morning brief |
+| Skill & command | `.opencode/skills/morning-brief/`, `.opencode/command/brief.md` | morning brief dari Gmail+Calendar (draft saja) |
+| Sub-agent | `.opencode/agent/tom.md` | developer agent untuk coding/PR |
+| Plugin system | `plugins/*.py` (+ `hello.py`) | satu file per fitur baru, auto-load; helper aman `run_ps/launch/redact/log_undo` |
+| Face Lock | `dashboard.html` (lokal) | kunci layar sampai wajah dikenali (kamera browser) atau PIN (hash SHA-256) |
+| MCP katalog | `opencode.json` | Gmail, Calendar, Drive, Docs, Sheets, Slides, Chat, Tasks, People, Notion, RevenueCat, Metricool, Buffer, Meta Ads, Fish Audio, GitHub, Figma, Canva, Drawio |
+| Setup 1-perintah | `install.ps1` / `start.ps1` / `stop.ps1` / `Jarvis App Mode.cmd` | clone + cek dep + jalan/mati |
+| Data HUD | `jarvis_data.js` | satu-satunya file yang diubah sehari-hari |
+| Konteks agen | `AGENTS.md` | aturan main (dibaca OpenCode otomatis) |
+
 ## Struktur
 
 ```
-server.py          — server lokal, brain routing, tasks/routines loop
-dashboard.html     — HUD Voice Core (satu file, tanpa build)
-window_ctl.ps1     — kontrol window terverifikasi (Win32)
-jarvis_data.js     — data HUD harian (satu-satunya file yang diubah sehari-hari)
-AGENTS.md          — konteks & aturan agen (dibaca OpenCode otomatis)
-opencode.json      — config OpenCode + katalog MCP (secret via env var)
-.opencode/         — command /brief, skill morning-brief, sub-agent tom
-brief.txt          — hasil morning brief terakhir
-projects/          — CONTEXT.md per proyek yang dikerjakan
-tasks/             — hasil background tasks (runtime, gitignored)
+server.py              — server lokal, brain routing, tasks/routines loop
+dashboard.html         — HUD Voice Core (satu file, tanpa build)
+window_ctl.ps1         — kontrol window terverifikasi (Win32)
+install.ps1/start.ps1/stop.ps1 — setup 1-perintah + jalan/mati
+Jarvis App Mode.cmd    — launcher window app Chrome
+jarvis_data.js         — data HUD harian (satu-satunya file yang diubah sehari-hari)
+AGENTS.md              — konteks & aturan agen (dibaca OpenCode otomatis)
+opencode.json          — config OpenCode + katalog MCP (secret via env var)
+plugins/hello.py       — contoh plugin (salin & ganti isinya)
+.opencode/             — command /brief, skill morning-brief, sub-agent tom
+brief.txt              — hasil morning brief terakhir
+projects/              — CONTEXT.md per proyek yang dikerjakan
+tasks/                 — hasil background tasks (runtime, gitignored)
 ```
 
 ## Aturan main
