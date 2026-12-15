@@ -127,6 +127,10 @@
   #askInput::placeholder{opacity:.55}
   #closer{font-size:11px;letter-spacing:.15em;white-space:nowrap;color:var(--ac);margin-left:auto}
 
+  #voicePanel{left:50%;top:64px;transform:translateX(-50%);width:380px;z-index:6}
+  #voicePanel .row{margin:10px 0}
+  #voicePanel .lbl{font-size:10px;letter-spacing:.2em;color:var(--ac);margin-bottom:6px}
+
   /* ===== Stage adaptif (Fase 1 Neon): satu stage, satu fokus ===== */
   #stage{position:fixed;left:50%;top:110px;transform:translateX(-50%);width:min(640px,92vw);
     max-height:calc(100vh - 270px);z-index:8;display:flex;flex-direction:column}
@@ -305,6 +309,34 @@
   <div id="lockMsg"></div>
 </div>
 
+<!-- VOICE PANEL (Fish Audio) -->
+<div class="hud card hidden" id="voicePanel">
+  <h3>VOICE · FISH AUDIO</h3>
+  <div style="font-size:12px;opacity:.85;margin-bottom:8px">
+    Suara British ala Jarvis. Ambil API key di <span class="accent">fish.audio</span> →
+    Dashboard → API Keys. Reference ID = ID di URL voice library
+    (`fish.audio/m/&lt;id&gt;`) — mis. voice “Butler”. Key hanya disimpan di browser ini.
+  </div>
+  <div class="row"><div class="lbl">MODE SUARA</div>
+    <button class="optBtn" data-vmode="browser">BROWSER <span class="dim">(gratis)</span></button>
+    <button class="optBtn" data-vmode="fish">FISH AUDIO</button>
+  </div>
+  <div class="row"><div class="lbl">API KEY</div>
+    <input id="fishKey" type="password" autocomplete="off" placeholder="sk-… / fish key" style="width:100%;background:rgba(10,16,26,.85);color:#eaf6fe;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-family:inherit;font-size:12px;outline:none">
+  </div>
+  <div class="row"><div class="lbl">REFERENCE ID (voice British/Butler)</div>
+    <input id="fishRef" type="text" autocomplete="off" placeholder="mis. 7f0b… (dari fish.audio/m/&lt;id&gt;)" style="width:100%;background:rgba(10,16,26,.85);color:#eaf6fe;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-family:inherit;font-size:12px;outline:none">
+  </div>
+  <div class="row"><div class="lbl">MODEL</div>
+    <button class="optBtn" data-fmodel="s2.1-pro-free">s2.1-pro-free</button>
+    <button class="optBtn" data-fmodel="s2.1-pro">s2.1-pro</button>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;margin-top:4px">
+    <button id="fishTest" type="button">▶ Tes suara</button>
+    <span id="fishStatus" class="dim" style="font-size:11px"></span>
+  </div>
+</div>
+
 <!-- LOOK PANEL -->
 <div class="hud card hidden" id="lookPanel">
   <h3>LOOK</h3>
@@ -337,6 +369,7 @@
   <button class="dockBtn" id="dockBrief">BRIEF</button>
   <button class="dockBtn" id="dockTalk">TALK</button>
   <button class="dockBtn" id="dockWin">WINDOWS</button>
+  <button class="dockBtn" id="dockVoice">VOICE</button>
   <button class="dockBtn" id="dockFace">FACE</button>
   <button class="dockBtn" id="dockShot">SHOT</button>
   <button class="dockBtn" id="dockTask">TASKS</button>
@@ -581,25 +614,61 @@
 
   /* ---------- Speech out (token sesi + watchdog: tidak pernah macet di Speaking) ---------- */
   let speakToken = 0, speakWatchdog = null;
-  function speak(text){
-    const my = ++speakToken;
-    const clean = (text || '').replace(/[*_#`>]+/g, ' ').replace(/\s+/g, ' ').trim();
-    speaking.value = true;
-    setState('speaking', 'Auron sedang bicara…');
+  const VOICE = { mode:'browser', key:'', ref:'', model:'s2.1-pro-free' };
+  try { const sv = JSON.parse(localStorage.getItem('auronVoice') || '{}'); Object.assign(VOICE, sv); } catch(e){}
+  function saveVoice(){ try { localStorage.setItem('auronVoice', JSON.stringify(VOICE)); } catch(e){} }
+  function clearVoiceTimers(){ if(speakWatchdog){ clearTimeout(speakWatchdog); speakWatchdog = null; } }
+
+  function speakBrowser(clean, my){
     const finish = () => {
       if(my !== speakToken) return;
-      speaking.value = false;
-      if(speakWatchdog){ clearTimeout(speakWatchdog); speakWatchdog = null; }
-      setState('idle');
+      speaking.value = false; clearVoiceTimers(); setState('idle');
     };
-    if(speakWatchdog) clearTimeout(speakWatchdog);
+    clearVoiceTimers();
     speakWatchdog = setTimeout(finish, Math.max(4000, Math.min(30000, clean.length * 95)));
+    const done = () => { if(my === speakToken){ speaking.value = false; clearVoiceTimers(); setState('idle'); } };
     try{
       const u = new SpeechSynthesisUtterance(clean); u.lang = D.language||'id-ID'; u.rate = 1.0;
-      u.onend = finish; u.onerror = finish;
+      const vs = speechSynthesis.getVoices().filter(v => /^en[-_]/i.test(v.lang));
+      const pref = vs.find(v => /google uk english male/i.test(v.name)) || vs.find(v => /male/i.test(v.name)) || vs[0];
+      if(pref) u.voice = pref;
+      u.onend = done; u.onerror = done;
       speechSynthesis.cancel();
       speechSynthesis.speak(u);
     }catch(e){ finish(); }
+  }
+
+  async function speakFish(clean, my){
+    const finish = () => {
+      if(my !== speakToken) return;
+      speaking.value = false; clearVoiceTimers(); setState('idle');
+    };
+    clearVoiceTimers();
+    speakWatchdog = setTimeout(finish, Math.max(8000, Math.min(45000, clean.length * 110)));
+    try{
+      const res = await fetch('/tts', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ text: clean, ref_id: VOICE.ref, model: VOICE.model, api_key: VOICE.key })});
+      if(!res.ok) throw new Error('tts ' + res.status);
+      const blob = await res.blob();
+      if(my !== speakToken) return;
+      const url = URL.createObjectURL(blob);
+      const a = new Audio(url);
+      a.onended = () => { URL.revokeObjectURL(url); finish(); };
+      a.onerror = () => { URL.revokeObjectURL(url); speakBrowser(clean, my); };
+      await a.play();
+    }catch(e){
+      if(my === speakToken) speakBrowser(clean, my);
+    }
+  }
+
+  function speak(text){
+    const my = ++speakToken;
+    const clean = (text || '').replace(/[*_#`>]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if(!clean) return;
+    speaking.value = true;
+    setState('speaking', 'Auron sedang bicara…');
+    if(VOICE.mode === 'fish') speakFish(clean, my);
+    else speakBrowser(clean, my);
   }
   function stopSpeak(){
     speakToken++;
@@ -849,12 +918,12 @@
   document.getElementById('coreBtn').addEventListener('click', doTalk);
 
   /* ---------- Satu panel saja: stage menang atas semua drawer ---------- */
-  const allDrawers = ['winPanel', 'shotPanel', 'taskPanel', 'lookPanel'];
+  const allDrawers = ['winPanel', 'shotPanel', 'taskPanel', 'lookPanel', 'voicePanel'];
   function hideDrawersExcept(keepId){
     allDrawers.forEach(id => {
       if(id !== keepId) document.getElementById(id)?.classList.add('hidden');
     });
-    ['dockWin', 'dockShot', 'dockTask', 'dockLook'].forEach(id => {
+    ['dockWin', 'dockShot', 'dockTask', 'dockLook', 'dockVoice'].forEach(id => {
       if(document.getElementById(id)) document.getElementById(id).classList.remove('active');
     });
   }
@@ -1110,6 +1179,35 @@
     if(lockOverlay.classList.contains('hidden')) lockNow();
     else unlockScreen();
   });
+
+  /* ---------- Panel VOICE (Fish Audio) ---------- */
+  const voicePanel = document.getElementById('voicePanel');
+  const fishKeyEl = document.getElementById('fishKey'), fishRefEl = document.getElementById('fishRef');
+  const fishStatus = document.getElementById('fishStatus');
+  function markVoiceActive(){
+    document.querySelectorAll('[data-vmode]').forEach(b => b.classList.toggle('active', b.dataset.vmode === VOICE.mode));
+    document.querySelectorAll('[data-fmodel]').forEach(b => b.classList.toggle('active', b.dataset.fmodel === VOICE.model));
+    fishKeyEl.value = VOICE.key || '';
+    fishRefEl.value = VOICE.ref || '';
+    fishStatus.textContent = VOICE.mode === 'fish'
+      ? (VOICE.key && VOICE.ref ? 'Fish siap — klik Tes suara.' : 'Isi API key + Reference ID dulu.')
+      : 'Mode browser gratis.';
+  }
+  document.querySelectorAll('[data-vmode]').forEach(b => b.addEventListener('click', () => { VOICE.mode = b.dataset.vmode; saveVoice(); markVoiceActive(); }));
+  document.querySelectorAll('[data-fmodel]').forEach(b => b.addEventListener('click', () => { VOICE.model = b.dataset.fmodel; saveVoice(); markVoiceActive(); }));
+  fishKeyEl.addEventListener('input', () => { VOICE.key = fishKeyEl.value.trim(); saveVoice(); markVoiceActive(); });
+  fishRefEl.addEventListener('input', () => { VOICE.ref = fishRefEl.value.trim(); saveVoice(); markVoiceActive(); });
+  document.getElementById('fishTest').addEventListener('click', () => {
+    speak('[calm] Good evening. I am Auron at your service. Shall I run your morning brief?');
+  });
+  document.getElementById('dockVoice').addEventListener('click', () => {
+    closeStage();
+    const open = voicePanel.classList.toggle('hidden') === false;
+    hideDrawersExcept(open ? 'voicePanel' : '');
+    document.getElementById('dockVoice').classList.toggle('active', open);
+    if(open) markVoiceActive();
+  });
+  markVoiceActive();
 
   /* ---------- Panel SCREENSHOT ---------- */
   const shotPanel = document.getElementById('shotPanel'), shotImg = document.getElementById('shotImg');

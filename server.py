@@ -70,6 +70,32 @@ PORT = int(os.environ.get("JARVIS_PORT", PORT))
 BRAIN = os.environ.get("JARVIS_BRAIN", BRAIN).lower()
 TASKS_DIR.mkdir(exist_ok=True)
 
+FISH_API_KEY = ""
+FISH_REF_ID = ""
+FISH_MODEL = "s2.1-pro-free"
+
+
+def _read_user_env():
+    global FISH_API_KEY, FISH_REF_ID, FISH_MODEL
+    try:
+        env = dict(os.environ)
+    except Exception:
+        env = {}
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            for n in ("FISH_API_KEY", "FISH_REF_ID", "FISH_MODEL"):
+                try:
+                    env[n] = winreg.QueryValueEx(k, n)[0]
+                except FileNotFoundError:
+                    pass
+    except Exception:
+        pass
+    FISH_API_KEY = (env.get("FISH_API_KEY") or "").strip()
+    FISH_REF_ID = (env.get("FISH_REF_ID") or "").strip()
+    FISH_MODEL = (env.get("FISH_MODEL") or FISH_MODEL or "s2.1-pro-free").strip()
+
+
 SYSTEM_PROMPT = (
     "You are AURON, the user's all-powerful agent in OpenCode (read this project's AGENTS.md for the full rules). "
     "Carry out the command below TO COMPLETION with tools (shell/read/write/edit/web/enabled MCP), "
@@ -1090,8 +1116,47 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
+    def _tts_post(self):
+        """POST /tts {text, ref_id?, model?, api_key?} -> audio/mpeg (Fish Audio).
+        Tanpa key/ref valid -> 503 agar HUD otomatis jatuh ke suara browser."""
+        body = self._json_body() or {}
+        text = str(body.get("text") or "").strip()
+        if not text:
+            self._send(400, json.dumps({"error": "text kosong"}))
+            return
+        _read_user_env()
+        key = FISH_API_KEY or str(body.get("api_key") or "").strip()
+        ref = str(body.get("ref_id") or FISH_REF_ID or "").strip()
+        model = str(body.get("model") or FISH_MODEL or "s2.1-pro-free").strip()
+        if not key or not ref:
+            self._send(503, json.dumps({"error": "fish not configured", "need": ["FISH_API_KEY", "FISH_REF_ID"]}))
+            return
+        payload = {"text": text[:1200], "reference_id": ref, "model": model, "format": "mp3"}
+        try:
+            data = json.dumps(payload).encode("utf-8")
+            req = _urlopen_mod.Request(
+                "https://api.fish.audio/v1/tts", data=data, method="POST",
+                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            )
+            with _urlopen_mod.urlopen(req, timeout=60) as r:
+                audio = r.read()
+            if not audio:
+                raise ValueError("empty audio")
+        except Exception as e:
+            print(f"[jarvis] fish tts gagal: {e}", file=sys.stderr)
+            self._send(502, json.dumps({"error": f"fish gagal: {e}"}))
+            return
+        self._send(200, audio, "audio/mpeg")
+
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path == "/voice_status":
+            _read_user_env()
+            self._send(200, json.dumps({
+                "configured": bool(FISH_API_KEY and FISH_REF_ID),
+                "model": FISH_MODEL, "ref_set": bool(FISH_REF_ID),
+            }))
+            return
         if path == "/health":
             self._send(200, json.dumps({"ok": True, "brain": pick_brain(), "model": MODEL}))
             return
@@ -1142,6 +1207,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?")[0]
         body = self._json_body()
+        if path == "/tts":
+            self._tts_post()
+            return
+        if path == "/voice_status":
+            _read_user_env()
+            self._send(200, json.dumps({
+                "configured": bool(FISH_API_KEY and FISH_REF_ID),
+                "model": FISH_MODEL, "ref_set": bool(FISH_REF_ID),
+            }))
+            return
         if path == "/ask":
             text = str(body.get("text", "")).strip()
             if not text:
