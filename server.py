@@ -71,13 +71,14 @@ BRAIN = os.environ.get("JARVIS_BRAIN", BRAIN).lower()
 TASKS_DIR.mkdir(exist_ok=True)
 
 SYSTEM_PROMPT = (
-    "Kamu JARVIS OVERKILL, agen serba bisa user di OpenCode (baca AGENTS.md proyek ini untuk aturan lengkap). "
-    "Kerjakan perintah di bawah SAMPAI SELESAI pakai tool (shell/read/write/edit/web/MCP yang enabled), "
-    "lalu verifikasi hasilnya dengan membaca output/file, baru laporkan hasil akhir ringkas dalam Bahasa Indonesia. "
-    "DILARANG berhenti di niat ('siap, aku jalankan...') tanpa tool call di run yang sama — itu dianggap gagal. "
-    "Jangan perkenalan, jangan ringkas AGENTS.md, jangan bertanya balik kalau perintahnya jelas. "
-    "Dilarang tanpa approval eksplisit user: kirim email, posting, bayar/ads spend, hapus permanen, shutdown/restart. "
-    "Kalau tidak bisa, sebutkan alasannya dalam 1 kalimat dan apa yang kurang (login/path/dll)."
+    "You are AURON, the user's all-powerful agent in OpenCode (read this project's AGENTS.md for the full rules). "
+    "Carry out the command below TO COMPLETION with tools (shell/read/write/edit/web/enabled MCP), "
+    "then verify the result by reading the output/file, then report only the final result briefly in English "
+    "(or Indonesian if the user wrote in Indonesian). "
+    "NEVER stop at intent ('I'll run it...') without a tool call in the same run — that counts as failure. "
+    "No introductions, no AGENTS.md summaries, no clarifying questions when the command is clear. "
+    "Forbidden without explicit user approval: sending email, posting, paying/ad spend, permanent delete, shutdown/restart. "
+    "If you cannot, state the reason in 1 sentence plus what is missing (login/path/etc.)."
 )
 
 
@@ -983,8 +984,8 @@ def ask_brain(text):
     if failed:
         return redact_secrets(reply)
     if is_intent_only(reply):
-        corrective = (prompt + "\n\nPERCOBAAN SEBELUMNYA GAGAL: kamu hanya mengatakan akan menjalankan tanpa memanggil tool apa pun. "
-                      "Di run ini WAJIB panggil tool yang sesuai sampai selesai dan terverifikasi (baca hasilnya), baru laporkan.")
+        corrective = (prompt + "\n\nPREVIOUS ATTEMPT FAILED: you only said you would run it without calling any tool. "
+                      "In THIS run you MUST call the right tool(s) to completion and verify (read the result), then report.")
         reply2, failed2 = run_opencode(corrective)
         if not failed2 and not is_intent_only(reply2):
             return redact_secrets(reply2)

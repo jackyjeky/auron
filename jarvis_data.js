@@ -2,8 +2,8 @@
 // Isi dengan data aslimu di mesin lokal; file ini juga yang dibaca dashboard.
 window.JARVIS_DATA = {
   owner: "Jack",
-  greeting: "Selamat pagi, Jack. Ini brief pagimu.",
-  language: "id-ID",
+  greeting: "Welcome back, Jack. Here's your brief.",
+  language: "en-US",
 
   connectors: [
     { name: "OpenCode (otak)", online: true, note: "CLI terdeteksi — opencode run --standalone" },
@@ -30,16 +30,16 @@ window.JARVIS_DATA = {
     { label: "MCP aktif", value: "2 / 16" },
   ],
 
-  chip: "Gmail + Calendar online — window control aktif — naikkan satu MCP lagi sesuai proyek",
+  chip: "Gmail + Calendar online — window control active — enable one more MCP per project",
 
   ticker: "JARVIS OVERKILL siap • Mode draft-only • Tidak ada email terkirim tanpa izin • Ubah data di jarvis_data.js • ",
 
   brief: [
-    "Selamat pagi, Jack.",
-    "Kalender dan inbox terhubung lewat MCP resmi Google, jadi brief ini memakai data aslimu.",
-    "Tiga hal yang perlu kamu putuskan: kasih proyek pertama, aktifkan MCP yang dibutuhkan proyek itu, lalu tes read-only satu kali.",
-    "Satu hal yang perlu diketahui: dashboard saja tanpa connector yang terverifikasi hanyalah screensaver — sekarang Gmail dan Calendar sudah terverifikasi.",
-    "Apa yang mau kamu kerjakan pertama?",
+    "Good morning, Jack.",
+    "Calendar and inbox are connected through Google's official MCP, so this brief uses your real data.",
+    "Three things to decide: give me a first project, enable the MCP it needs, then run one read-only test.",
+    "One thing to know: a dashboard without verified connectors is just a screensaver — Gmail and Calendar are verified now.",
+    "What should I handle first?",
   ],
 
   activity: [

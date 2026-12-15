@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>J.A.R.V.I.S — Voice Core</title>
+<title>AURON — Voice Core</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <style>
@@ -157,7 +157,7 @@
 
 <!-- KIRI ATAS: jam melayang -->
 <div class="hud" id="brand">
-  <h1>J.A.R.V.I.S</h1>
+  <h1>AURON</h1>
   <div class="sub">VOICE CORE · ONLINE</div>
   <div id="bigClock">--:--:--</div>
   <div id="dateLine"></div>
@@ -175,11 +175,11 @@
 
 <!-- TENGAH: VOICE CORE -->
 <div id="coreWrap">
-  <button id="coreBtn" title="Klik untuk bicara" aria-label="Voice Core Jarvis — klik untuk bicara">
+  <button id="coreBtn" title="Click to talk" aria-label="Auron Voice Core — click to talk">
     <canvas id="coreCanvas" width="680" height="680"></canvas>
   </button>
   <div id="coreState">Standby</div>
-  <div id="coreHint">Ketuk untuk bangun · atau ucapkan “Jarvis”</div>
+  <div id="coreHint">Tap to wake · or say “Auron”</div>
   <div id="tryRow">
     <button class="tryBtn" data-q="Apa agenda saya hari ini?">“Agenda hari ini?”</button>
     <button class="tryBtn" data-q="Sebutkan 3 email terakhir di inbox saya">“3 email terakhir?”</button>
@@ -209,7 +209,7 @@
 
 <!-- KANAN BAWAH: CUACA -->
 <div class="hud card" id="weatherCard">
-  <h3>CUACA · <span id="wxPlace">JAKARTA</span></h3>
+  <h3>WEATHER · <span id="wxPlace">JAKARTA</span></h3>
   <div id="wxBig">–°</div>
   <div id="wxDesc">Memuat…</div>
   <div class="dim" style="font-size:11px;margin-top:2px" id="wxWind"></div>
@@ -223,9 +223,9 @@
 
 <!-- SCREENSHOT VIEWER -->
 <div class="hud card hidden" id="shotPanel">
-  <h3>SCREENSHOT TERAKHIR <span id="shotRefresh" style="cursor:pointer;float:right" title="Refresh">↻</span></h3>
-  <img id="shotImg" alt="Screenshot terakhir" src="">
-  <div class="dim" id="shotHint">Belum ada screenshot. Ucapkan “screenshot layar”.</div>
+  <h3>LATEST SCREENSHOT <span id="shotRefresh" style="cursor:pointer;float:right" title="Refresh">↻</span></h3>
+  <img id="shotImg" alt="Latest screenshot" src="">
+  <div class="dim" id="shotHint">No screenshot yet. Say “screenshot”.</div>
 </div>
 
 <!-- TASKS & ROUTINES -->
@@ -287,9 +287,9 @@
 
 <div id="bottomBar">
   <button id="briefBtn">BRIEF ME</button>
-  <button id="micBtn" title="Klik lalu bicara (Chrome; di Firefox pakai kotak teks)">🎙 TALK</button>
-  <input id="askInput" type="text" placeholder="Tanya Jarvis… lalu Enter" aria-label="Tanya Jarvis pakai teks">
-  <button id="askBtn" title="Kirim pertanyaan">ASK</button>
+  <button id="micBtn" title="Click and speak (Chrome; Firefox: use text box)">🎙 TALK</button>
+  <input id="askInput" type="text" placeholder="Ask Auron… then Enter" aria-label="Ask Auron by text">
+  <button id="askBtn" title="Send question">ASK</button>
   <div id="closer">WHAT SHOULD I HANDLE FIRST?</div>
 </div>
 
@@ -515,7 +515,7 @@
   function setState(mode, hint){
     state.mode = mode;
     coreState.textContent = mode === 'listening' ? 'Listening' : mode === 'thinking' ? 'Thinking' : mode === 'speaking' ? 'Speaking' : 'Standby';
-    coreHint.textContent = hint || (mode === 'idle' ? 'Ketuk untuk bangun · atau ucapkan “Jarvis”' : '');
+    coreHint.textContent = hint || (mode === 'idle' ? 'Tap to wake · or say “Auron”' : '');
   }
   setState('idle');
 
@@ -556,7 +556,7 @@
       replyEl.textContent = data.reply || data.error || '(tidak ada jawaban)';
       speak(replyEl.textContent);
     }catch(e){
-      replyEl.textContent = 'Server lokal belum jalan. Jalankan: python server.py — lalu buka http://localhost:8765';
+      replyEl.textContent = 'Local server not running. Run: python server.py — then open http://localhost:8765';
       setState('idle');
     }
   }
@@ -842,8 +842,8 @@
   const shotHint = document.getElementById('shotHint'), dockShot = document.getElementById('dockShot');
   function loadShot(){
     shotImg.src = '/screenshot/latest?t=' + Date.now();
-    shotImg.onerror = () => { shotImg.removeAttribute('src'); shotHint.textContent = 'Belum ada screenshot. Ucapkan “screenshot layar”.'; };
-    shotImg.onload = () => { shotHint.textContent = 'Klik SHOT lagi / ↻ untuk refresh. Ambil baru: ucapkan “screenshot layar”.'; };
+    shotImg.onerror = () => { shotImg.removeAttribute('src'); shotHint.textContent = 'No screenshot yet. Say “screenshot”.'; };
+    shotImg.onload = () => { shotHint.textContent = 'Click SHOT again / ↻ to refresh. New one: say “screenshot”.'; };
   }
   dockShot.addEventListener('click', () => {
     const open = shotPanel.classList.toggle('hidden') === false;

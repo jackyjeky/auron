@@ -1,144 +1,146 @@
-# JARVIS OVERKILL
+# AURON
 
-Asisten agen lokal serba bisa di PC Windows — otak **OpenCode**, HUD Voice Core,
-MCP resmi Google, window control terverifikasi, instant actions, background tasks
-& routines, dan redaksi secret otomatis. Dibangun dengan Python stdlib saja
-(tanpa framework web): satu file `server.py`, satu file `dashboard.html`.
+All-powerful local agent assistant for Windows PC — **OpenCode** brain, Voice Core HUD,
+official Google MCP, verified window control, instant actions, background tasks & routines,
+and automatic secret redaction. Built with Python stdlib only (no web framework):
+one `server.py`, one `dashboard.html`, one `window_ctl.ps1`.
 
-> Terinspirasi oleh: tutorial JARVIS Cindy Zhu, HUD Mark LVIII (FatihMakes),
-> Jarvis Desktop (Concept Bytes), dan OpenUltron (OpenJarvis/Stanford).
-> Semua fitur direimplementasikan sendiri di stack lokal ini — bukan fork.
-> Repo referensi: https://github.com/FatihMakes/Mark-LVIII ·
+> Inspired by: Cindy Zhu's JARVIS tutorial, Mark LVIII HUD (FatihMakes),
+> Jarvis Desktop (Concept Bytes), and OpenUltron (OpenJarvis/Stanford).
+> Every feature is reimplemented in this local stack — not a fork.
+> References: https://github.com/FatihMakes/Mark-LVIII ·
 > https://github.com/codeWithNitish01/OpenUltron ·
 > https://www.jarvisdesktop.com · https://cindyzhu.com.au
 
-## Fitur
+## Features
 
-| Area | Isi |
+| Area | Contents |
 |---|---|
-| **Otak agen** | OpenCode `run --standalone` (JSON) — kerjakan pakai tool sampai selesai + verifikasi; jawaban intent-only dipaksa eksekusi ulang |
-| **Voice Core HUD** | Standby → Listening → Thinking → Speaking, klik inti buat bicara, tombol Try-asking, panel LOOK (warna/latar/motion), dock ringkas |
-| **Window control** | minimise / maximise / restore / snap kiri-kanan / focus / list **per nama app**, semua diverifikasi baca-balik (`window_ctl.ps1`), jendela Jarvis sendiri tidak pernah disentuh |
-| **Instant actions** | jam/tanggal, volume (set/naik/turun/mute + verifikasi), brightness, media keys, lock layar, screenshot, clipboard baca/tulis, undo untuk aksi file/clipboard |
-| **Buka apa saja** | app dari Start Menu/install folder/PATH (resolver sungguhan), folder (termasuk alias: dokumen/unduhan/desktop/gambar/musik/video), file, URL |
-| **Background tasks** | tugas panjang jalan di latar, hasilnya tersimpan (`/tasks`, HUD panel TASKS) |
-| **Routines** | terjadwal (`every_minutes` / `at HH:MM`) — mis. morning brief tiap pagi |
-| **MCP (OpenCode)** | Gmail, Google Calendar (+ Drive/Docs/Sheets/Slides/Chat/Tasks/People resmi Google) via OAuth client sendiri; Notion, RevenueCat, Metricool, Buffer, Meta Ads, Fish Audio, GitHub — semua nonaktif sampai kamu login satu per satu |
-| **Morning brief** | skill + command `/brief`: kalender + inbox (draft saja, tidak pernah kirim) + 3 prioritas + satu hal penting, dalam Bahasa Indonesia |
-| **Keamanan** | redaksi OTP/kartu/API key/token di semua balasan; draft-only untuk eksternal; approval wajib untuk shutdown/restart/hapus permanen/kirim/posting/bayar; localhost-only; secret hanya lewat env var (`GOOGLE_MCP_CLIENT_ID/SECRET`, `GITHUB_PERSONAL_ACCESS_TOKEN`, `FISH_API_KEY`, `JARVIS_MODEL`) |
-| **HUD data real** | status sistem (CPU/mem/disk/uptime/proses dari OS), cuaca Open-Meteo, daftar window live, status connector dari `jarvis_data.js` |
+| **Agent brain** | OpenCode `run --standalone` (JSON) — does the work with tools until done + verifies; intent-only replies are forced to actually execute |
+| **Voice Core HUD** | Standby → Listening → Thinking → Speaking; click the orb to talk, try-asking buttons, LOOK panel (color/background/motion), compact dock |
+| **Window control** | minimise / maximise / restore / snap left-right / focus / list **by app name**, every action read back from the OS (`window_ctl.ps1`); Auron's own window is never touched |
+| **Instant actions** | clock/date, volume (set/up/down/mute + verification), brightness, media keys, screen lock, screenshot, clipboard read/write, undo for file/clipboard actions |
+| **Open anything** | apps from Start Menu/install folders/PATH (real resolver), folders (incl. aliases: documents/downloads/desktop/pictures/music/videos), files, URLs |
+| **Background tasks** | long jobs run in the background, results saved (`/tasks`, HUD TASKS panel) |
+| **Routines** | scheduled (`every_minutes` / `at HH:MM`) — e.g. a morning brief every day |
+| **MCP (OpenCode)** | Gmail, Google Calendar (+ official Google Drive/Docs/Sheets/Slides/Chat/Tasks/People) via your own OAuth client; Notion, RevenueCat, Metricool, Buffer, Meta Ads, Fish Audio, GitHub — all disabled until you sign in one by one |
+| **Morning brief** | skill + `/brief` command: calendar + inbox (drafts only, never sends) + top-3 priorities + one thing to know, in English or Indonesian per your AGENTS.md |
+| **Security** | OTP/card/API-key/token redaction on every reply; drafts-only for externals; explicit approval for shutdown/restart/permanent delete/send/post/pay; localhost-only; secrets only via env vars (`GOOGLE_MCP_CLIENT_ID/SECRET`, `GITHUB_PERSONAL_ACCESS_TOKEN`, `FISH_API_KEY`, `JARVIS_MODEL`) |
+| **Real HUD data** | system status (CPU/mem/disk/uptime/processes from the OS), Open-Meteo weather, live window list, connector status from `jarvis_data.js` |
+| **Face Lock** | screen locks until your face is recognized locally (browser camera, no frames leave the machine) or you enter a PIN (SHA-256 hash + salt) |
+| **Plugins** | one Python file per feature in `plugins/` — auto-loaded at boot, safe helper API (`run_ps/launch/redact/log_undo`) |
 
-## Quick start (satu perintah)
+## Quick start (one command)
 
-Di Windows PowerShell, dari folder mana saja — semua (clone + cek dependensi + template env) beres dalam satu baris:
+In Windows PowerShell, from any folder — everything (clone + dependency check + env template) in one line:
 
 ```powershell
-irm https://raw.githubusercontent.com/jackyjeky/jarvis-overkill/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/jackyjeky/auron/main/install.ps1 | iex
 ```
 
-Lalu jalankan:
+Then run:
 
 ```powershell
-cd $HOME\jarvis-overkill
-.\start.ps1            # server + Chrome App Mode (window app, tanpa tab)
-# atau: double-click "Jarvis App Mode.cmd"
+cd $HOME\auron
+.\start.ps1            # server + Chrome App Mode (app window, no tabs)
+# or: double-click "Auron App Mode.cmd"
 ```
 
-Matikan kapan saja: `.\stop.ps1`
+Stop anytime: `.\stop.ps1`
 
-Prasyarat (diperiksa `install.ps1`, tidak di-install diam-diam): Python 3.11+, Git,
-OpenCode (`npm i -g opencode-ai`), Chrome (voice input; Firefox bisa untuk teks).
-Secret tidak pernah ditulis oleh installer — Gmail/Calendar butuh OAuth client milikmu sendiri
-(3 langkah di bawah, sekali saja).
+Prerequisites (checked by `install.ps1`, never silently installed): Python 3.11+, Git,
+OpenCode (`npm i -g opencode-ai`), Chrome (voice input; Firefox works for text).
+The installer never writes secrets — Gmail/Calendar need your own OAuth client (3 steps below, once).
 
-## Menjalankan (manual)
+## Running (manual)
 
-Butuh: Windows, Python 3.11+, OpenCode (`opencode` di PATH), Chrome (untuk voice input).
+Needs: Windows, Python 3.11+, OpenCode (`opencode` in PATH), Chrome (voice input).
 
 ```powershell
-git clone https://github.com/jackyjeky/jarvis-overkill.git
-cd jarvis-overkill
+git clone https://github.com/jackyjeky/auron.git
+cd auron
 python server.py
 ```
 
-Lalu buka <http://localhost:8765> di Chrome.
+Then open <http://localhost:8765> in Chrome.
 
-- **Klik Voice Core / 🎙 TALK** — bicara (Chrome saja; Firefox pakai kotak teks).
-- **Ketik di kotak “Tanya Jarvis…”** — jalur yang sama, tanpa mic.
-- Perintah cepat yang langsung dieksekusi server: `buka <app/folder/file>`, `minimise <app>`,
-  `snap <app> ke kiri`, `daftar window`, `jam berapa`, `volume berapa`, `set volume ke 40%`,
-  `screenshot layar`, `tugas: <teks tugas panjang>`, `daftar tugas`, `undo`.
+- **Click the Voice Core / 🎙 TALK** — speak (Chrome only; Firefox uses the text box).
+- **Type in the "Ask Auron…" box** — same path, no mic.
+- Fast commands executed deterministically by the server: `open <app/folder/file>`,
+  `minimise <app>`, `snap <app> to the left`, `list windows`, `what time is it`,
+  `volume`, `set volume to 40%`, `screenshot`, `task: <long job>`, `list tasks`, `undo`.
+  (Indonesian command words are also accepted.)
 
-## MCP Google (Gmail/Calendar/dll.)
+## Google MCP (Gmail/Calendar/etc.)
 
-Endpoint resmi Google `https://<layanan>mcp.googleapis.com/mcp/v1` — standar MCP + OAuth,
-bukan khusus Claude. Setup sekali (akun pribadimu, gratis, tanpa verifikasi app):
+Google's official remote MCP servers at `https://<service>mcp.googleapis.com/mcp/v1` —
+standard MCP + OAuth, not Claude-specific. One-time setup (your personal account, free, no app verification):
 
-1. Buka personal-mode Google Cloud (tipe **Desktop app**, centang *“Use this client for an AI-powered agent”*):
+1. Open Google Cloud personal mode (type **Desktop app**, tick *"Use this client for an AI-powered agent"*):
    https://console.cloud.google.com/auth/overview/personal?clientType=desktop&isAgent=true
-2. Salin Client ID & Secret ke env var user (**jangan pernah commit/paste secret ke chat**):
+2. Copy Client ID & Secret into user env vars (**never commit/paste secrets into chat**):
    ```powershell
-   setx GOOGLE_MCP_CLIENT_ID "isi-client-id"
-   setx GOOGLE_MCP_CLIENT_SECRET "isi-client-secret"
+   setx GOOGLE_MCP_CLIENT_ID "your-client-id"
+   setx GOOGLE_MCP_CLIENT_SECRET "your-client-secret"
    ```
-   Config membacanya lewat `{env:…}`. Tips: aktifkan service Gmail/Calendar MCP + API-nya di project yang sama.
-3. Aktifkan layanan yang dibutuhkan di `opencode.json` (`disabled` → hapus/`false`), satu per satu:
+   The config reads them via `{env:…}`. Tip: enable the Gmail/Calendar MCP services + APIs in the same project.
+3. Enable only the services you need in `opencode.json`, one at a time, restart your terminal, then:
    ```powershell
    opencode mcp auth gmail --standalone
    opencode mcp auth google-calendar --standalone
    ```
-   (`--standalone` penting di Windows: proses service lama bisa membaca env basi.)
-4. Tes **read-only** dulu, cocokkan dengan sumber asli, baru tandai `online: true` di `jarvis_data.js`.
+   (`--standalone` matters on Windows: a long-running service may read stale env.)
+4. Test **read-only** first, compare against the real source, then mark `online: true` in `jarvis_data.js`.
 
-Docs resmi: https://developers.google.com/workspace/guides/configure-mcp-servers
+Official docs: https://developers.google.com/workspace/guides/configure-mcp-servers
 
-## Ekosistem (semua sudah di repo ini)
+## Ecosystem (everything is in this repo)
 
-Clone repo = dapat semuanya. Tidak ada file eksternal wajib selain OpenCode + Chrome:
+Clone = get it all. Nothing external is required besides OpenCode + Chrome:
 
-| Komponen | File | Fungsi |
+| Component | File | Role |
 |---|---|---|
-| Brain agen | `server.py` (→ `opencode run --standalone`) | Eksekusi tugas pakai tool + verifikasi; intent-only dipaksa eksekusi ulang |
-| HUD Voice Core | `dashboard.html` | Standby→Listening→Thinking→Speaking, status sistem, cuaca, connectors, Windows, SHOT, TASKS, LOOK |
-| Window control | `window_ctl.ps1` | minimise/maximise/restore/snap/focus/list per nama app, terverifikasi baca-balik |
-| Instant actions | `server.py` (`try_instant_action`) | jam, volume, brightness, media keys, lock, screenshot, clipboard, undo, shutdown guard |
-| Background tasks | `server.py` (`/tasks`) | tugas panjang jalan di latar, hasil tersimpan |
-| Routines | `server.py` (`/routines`, `routines.json`) | terjadwal (`every_minutes` / `at HH:MM`) — mis. morning brief |
-| Skill & command | `.opencode/skills/morning-brief/`, `.opencode/command/brief.md` | morning brief dari Gmail+Calendar (draft saja) |
-| Sub-agent | `.opencode/agent/tom.md` | developer agent untuk coding/PR |
-| Plugin system | `plugins/*.py` (+ `hello.py`) | satu file per fitur baru, auto-load; helper aman `run_ps/launch/redact/log_undo` |
-| Face Lock | `dashboard.html` (lokal) | kunci layar sampai wajah dikenali (kamera browser) atau PIN (hash SHA-256) |
-| MCP katalog | `opencode.json` | Gmail, Calendar, Drive, Docs, Sheets, Slides, Chat, Tasks, People, Notion, RevenueCat, Metricool, Buffer, Meta Ads, Fish Audio, GitHub, Figma, Canva, Drawio |
-| Setup 1-perintah | `install.ps1` / `start.ps1` / `stop.ps1` / `Jarvis App Mode.cmd` | clone + cek dep + jalan/mati |
-| Data HUD | `jarvis_data.js` | satu-satunya file yang diubah sehari-hari |
-| Konteks agen | `AGENTS.md` | aturan main (dibaca OpenCode otomatis) |
+| Agent brain | `server.py` (→ `opencode run --standalone`) | do the work with tools + verify; force-execute intent-only replies |
+| Voice Core HUD | `dashboard.html` | states, system status, weather, connectors, Windows/SHOT/TASKS drawers, LOOK panel |
+| Window control | `window_ctl.ps1` | minimise/maximise/restore/snap/focus/list by app name, verified read-back |
+| Instant actions | `server.py` (`try_instant_action`) | clock, volume, brightness, media, lock, screenshot, clipboard, undo, shutdown guard |
+| Background tasks | `server.py` (`/tasks`) | long jobs in the background, results saved |
+| Routines | `server.py` (`/routines`, `routines.json`) | scheduled (`every_minutes` / `at HH:MM`) |
+| Skill & command | `.opencode/skills/morning-brief/`, `.opencode/command/brief.md` | morning brief from Gmail+Calendar (drafts only) |
+| Sub-agent | `.opencode/agent/tom.md` | developer agent for coding/PRs |
+| Plugin system | `plugins/*.py` (+ `hello.py`) | one file per feature, auto-loaded |
+| Face Lock | `dashboard.html` (local) | face/PIN unlock, all on-device |
+| MCP catalog | `opencode.json` | Gmail, Calendar, Drive, Docs, Sheets, Slides, Chat, Tasks, People, Notion, RevenueCat, Metricool, Buffer, Meta Ads, Fish Audio, GitHub, Figma, Canva, Drawio |
+| 1-command setup | `install.ps1` / `start.ps1` / `stop.ps1` / `Auron App Mode.cmd` | clone + check + run/stop |
+| HUD data | `jarvis_data.js` | the only file you edit day to day |
+| Agent context | `AGENTS.md` | rules of the game (auto-read by OpenCode) |
 
-## Struktur
+## Layout
 
 ```
-server.py              — server lokal, brain routing, tasks/routines loop
-dashboard.html         — HUD Voice Core (satu file, tanpa build)
-window_ctl.ps1         — kontrol window terverifikasi (Win32)
-install.ps1/start.ps1/stop.ps1 — setup 1-perintah + jalan/mati
-Jarvis App Mode.cmd    — launcher window app Chrome
-jarvis_data.js         — data HUD harian (satu-satunya file yang diubah sehari-hari)
-AGENTS.md              — konteks & aturan agen (dibaca OpenCode otomatis)
-opencode.json          — config OpenCode + katalog MCP (secret via env var)
-plugins/hello.py       — contoh plugin (salin & ganti isinya)
-.opencode/             — command /brief, skill morning-brief, sub-agent tom
-brief.txt              — hasil morning brief terakhir
-projects/              — CONTEXT.md per proyek yang dikerjakan
-tasks/                 — hasil background tasks (runtime, gitignored)
+server.py              — local server, brain routing, tasks/routines loop
+dashboard.html         — Voice Core HUD (one file, no build step)
+window_ctl.ps1         — verified window control (Win32)
+install.ps1/start.ps1/stop.ps1 — one-command setup + run/stop
+Auron App Mode.cmd     — Chrome app-window launcher
+jarvis_data.js         — daily HUD data (the only file you edit day to day)
+AGENTS.md              — agent context & rules (auto-read by OpenCode)
+opencode.json          — OpenCode config + MCP catalog (secrets via env vars)
+plugins/hello.py       — example plugin (copy & change it)
+.opencode/             — /brief command, morning-brief skill, tom sub-agent
+brief.txt              — last morning brief output
+projects/              — CONTEXT.md per project you work on
+tasks/                 — background task results (runtime, gitignored)
 ```
 
-## Aturan main
+## Rules of the game
 
-- **Draft dulu, kirim belakangan.** Approval manusia untuk semua aksi eksternal permanen.
-- Satu MCP dalam satu waktu; read-only sebelum write; terverifikasi sebelum dipercaya.
-- Server hanya listen di `127.0.0.1`. Jangan expose ke jaringan.
-- Kalau laptop berat: tombol **MOTION** di dock → `CALM`/`STILL` (animasi berhenti, panel tetap hidup),
-  atau matikan Chrome-nya — server-nya sendiri ringan.
+- **Draft first, send later.** Human approval for every permanent external action.
+- One MCP at a time; read-only before write; verified before trusted.
+- Server listens on `127.0.0.1` only. Never expose it to a network.
+- Laptop feeling heavy? Dock **MOTION** → `CALM`/`STILL` (animation stops, panels stay alive),
+  or just close Chrome — the server itself is nearly idle.
 
-## Lisensi
+## License
 
-MIT — lihat [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).
