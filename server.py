@@ -1116,10 +1116,11 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
-    def _tts_post(self):
+    def _tts_post(self, body=None):
         """POST /tts {text, ref_id?, model?, api_key?} -> audio/mpeg (Fish Audio).
-        Tanpa key/ref valid -> 503 agar HUD otomatis jatuh ke suara browser."""
-        body = self._json_body() or {}
+        Tanpa key/ref valid -> 503 agar HUD otomatis jatuh ke suara browser.
+        Body diteruskan dari do_POST (sudah dibaca sekali — jangan baca ulang)."""
+        body = body or {}
         text = str(body.get("text") or "").strip()
         if not text:
             self._send(400, json.dumps({"error": "text kosong"}))
@@ -1208,7 +1209,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         body = self._json_body()
         if path == "/tts":
-            self._tts_post()
+            self._tts_post(body)
             return
         if path == "/voice_status":
             _read_user_env()
