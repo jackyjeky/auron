@@ -108,7 +108,6 @@
       "meta-ads": {
         "type": "remote",
         "url": "https://mcp.facebook.com/ads",
-        "disabled": true,
         "oauth": {}
       },
       "fish-audio": {
