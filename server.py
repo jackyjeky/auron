@@ -763,7 +763,7 @@ def weather_now():
             d = json.loads(r.read().decode("utf-8", "replace"))
         c = d.get("current") or {}
         return {"ok": True, "temp": c.get("temperature_2m"),
-                "code": c.get("weather_code"), "wind": c.get("wind_speed_10m"), "place": "Jakarta"}
+                "code": c.get("weather_code"), "wind": c.get("wind_speed_10m"), "place": "Local"}
     except Exception as e:
         print(f"[jarvis] weather: {e}", file=sys.stderr)
         return {"ok": False}

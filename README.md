@@ -1,8 +1,16 @@
 # AURON
 
-All-powerful local agent for Windows — OpenCode brain, Voice Core HUD, verified window control, instant actions, background tasks & routines, face lock, plugins. Python stdlib only. Localhost only.
+<p align="center"><img src="docs/logo.svg" width="96" alt="AURON Voice Core"></p>
 
-Inspired by Cindy Zhu's JARVIS tutorial, Mark LVIII, Jarvis Desktop, and OpenUltron — all reimplemented, not forked.
+**A local AI agent for Windows — an OpenCode brain inside a Voice Core HUD. It opens apps, controls windows, reads your inbox, and runs background tasks. Python stdlib only, localhost only.**
+
+![License](https://img.shields.io/github/license/jackyjeky/auron)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
+
+![AURON HUD](docs/hero.png)
+
+> Reimplemented from scratch — inspired by Cindy Zhu's JARVIS tutorial, Mark LVIII, Jarvis Desktop, and OpenUltron. Not a fork.
 
 ## Quick start (Windows, one command)
 

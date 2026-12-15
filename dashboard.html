@@ -223,7 +223,7 @@
 
 <!-- METADATA VERTIKAL -->
 <div class="hud" id="meta">
-  <div class="row"><span class="k">LOC</span><span class="v" id="metaLoc">JAKARTA · ID</span></div>
+  <div class="row"><span class="k">LOC</span><span class="v" id="metaLoc">LOCAL · SECURE</span></div>
   <div class="row"><span class="k">NET</span><span class="v">SECURE</span></div>
   <div class="row"><span class="k">MODE</span><span class="v">READY</span></div>
   <div class="row"><span class="k">UP</span><span class="v" id="metaUptime">--:--:--</span></div>
@@ -266,7 +266,7 @@
 
 <!-- KANAN BAWAH: CUACA -->
 <div class="hud card" id="weatherCard">
-  <h3>WEATHER · <span id="wxPlace">JAKARTA</span></h3>
+  <h3>WEATHER · <span id="wxPlace">LOCAL</span></h3>
   <div id="wxBig">–°</div>
   <div id="wxDesc">Memuat…</div>
   <div class="dim" style="font-size:11px;margin-top:2px" id="wxWind"></div>
@@ -474,16 +474,16 @@
   pollStats(); setInterval(pollStats, 2000);
 
   /* ---------- Cuaca (/weather) ---------- */
-  const WX = { 0:'Cerah', 1:'Cerah berawan', 2:'Berawan', 3:'Mendung', 45:'Berkabut', 48:'Berkabut',
-    51:'Gerimis', 53:'Gerimis', 55:'Gerimis', 61:'Hujan ringan', 63:'Hujan', 65:'Hujan lebat',
-    80:'Hujan lokal', 81:'Hujan lokal', 82:'Hujan deras', 95:'Badai petir', 96:'Badai petir', 99:'Badai petir' };
+  const WX = { 0:'Clear', 1:'Mostly clear', 2:'Partly cloudy', 3:'Overcast', 45:'Foggy', 48:'Foggy',
+    51:'Light drizzle', 53:'Drizzle', 55:'Drizzle', 61:'Light rain', 63:'Rain', 65:'Heavy rain',
+    80:'Local showers', 81:'Local showers', 82:'Heavy showers', 95:'Thunderstorm', 96:'Thunderstorm', 99:'Thunderstorm' };
   async function pollWeather(){
     try{
       const r = await (await fetch('/weather')).json();
       if(!r.ok) throw 0;
       document.getElementById('wxBig').textContent = Math.round(r.temp) + '°C';
       document.getElementById('wxDesc').textContent = WX[r.code] || ('Kondisi ' + r.code);
-      document.getElementById('wxWind').textContent = 'Angin ' + Math.round(r.wind) + ' km/jam · Open-Meteo';
+      document.getElementById('wxWind').textContent = 'Wind ' + Math.round(r.wind) + ' km/h · Open-Meteo';
       if(r.place) document.getElementById('wxPlace').textContent = r.place.toUpperCase();
     }catch(e){
       const el = document.getElementById('wxDesc'); if(el) el.textContent = 'Cuaca tidak tersedia';

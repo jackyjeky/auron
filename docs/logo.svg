@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="AURON Voice Core">
+  <circle cx="64" cy="64" r="52" fill="none" stroke="#38BDF8" stroke-width="3" opacity="0.35"/>
+  <circle cx="64" cy="64" r="38" fill="none" stroke="#38BDF8" stroke-width="3" opacity="0.75"/>
+  <circle cx="64" cy="64" r="26" fill="none" stroke="#38BDF8" stroke-width="2" opacity="0.5"/>
+  <path d="M28 64 Q40 52 52 64 T76 64 T100 64" fill="none" stroke="#38BDF8" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="64" cy="64" r="7" fill="#38BDF8"/>
+</svg>
