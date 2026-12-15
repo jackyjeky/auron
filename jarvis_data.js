@@ -50,7 +50,7 @@ window.JARVIS_DATA = {
     "Calendar MCP: online — agenda terbaca (tes 11 Des 2026)",
     "Notion MCP: offline — disabled di opencode.json",
     "Metricool MCP: offline — disabled di opencode.json",
-    "GitHub MCP: offline — disabled di opencode.json",
+    "GitHub MCP: online — repos readable (token from gh auth)",
     "Menunggu brief / perintah suara…",
   ],
 
