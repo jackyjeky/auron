@@ -87,6 +87,10 @@ def _start_hooks():
         _append_event({"type": "mouse_click", "x": int(x), "y": int(y),
                        "button": str(button), "pressed": bool(pressed)})
 
+    def on_scroll(x, y, dx, dy):
+        _append_event({"type": "mouse_scroll", "x": int(x), "y": int(y),
+                       "dx": int(dx), "dy": int(dy)})
+
     def on_press(key):
         try:
             k = key.char if hasattr(key, "char") and key.char else str(key)
@@ -95,7 +99,7 @@ def _start_hooks():
         _append_event({"type": "key", "key": str(k)[:40]})
 
     try:
-        _listener["ms"] = mouse.Listener(on_move=on_move, on_click=on_click, daemon=True)
+        _listener["ms"] = mouse.Listener(on_move=on_move, on_click=on_click, on_scroll=on_scroll, daemon=True)
         _listener["kb"] = keyboard.Listener(on_press=on_press, daemon=True)
         _listener["ms"].start()
         _listener["kb"].start()
@@ -144,12 +148,14 @@ def status():
 
 
 def _summarize(events):
-    """Ubah event mentah menjadi SOP draft yang mudah dibaca/dijalankan."""
+    """Ubah event mentah menjadi SOP draft: ketikan digabung, klik pasangan
+    (down+up) digabung jadi click/drag, scroll digabung, move dibuang."""
     steps, buf = [], []
     def flush_keys():
         if buf:
             steps.append({"action": "type", "text": "".join(buf)})
             buf.clear()
+    held = None  # (x, y, button) saat tombol mouse ditekan
     for ev in events:
         t = ev.get("type")
         if t == "key":
@@ -164,16 +170,34 @@ def _summarize(events):
                 flush_keys(); steps.append({"action": "key", "key": k[4:]})
             elif len(k) == 1:
                 buf.append(k)
-        elif t == "mouse_click" and ev.get("pressed"):
+        elif t == "mouse_click":
             flush_keys()
-            steps.append({"action": "click", "x": ev.get("x"), "y": ev.get("y"),
-                          "button": ev.get("button")})
+            x, y = ev.get("x"), ev.get("y")
+            if ev.get("pressed"):
+                held = (x, y, ev.get("button"))
+            elif held is not None:
+                x0, y0, btn = held
+                if x0 == x and y0 == y:
+                    steps.append({"action": "click", "x": x, "y": y, "button": btn})
+                else:
+                    steps.append({"action": "drag", "from_x": x0, "from_y": y0,
+                                  "to_x": x, "to_y": y, "button": btn})
+                held = None
+        elif t == "mouse_scroll":
+            flush_keys()
+            dy = ev.get("dy") or 0
+            if steps and steps[-1].get("action") == "scroll" and \
+                    steps[-1].get("x") == ev.get("x") and steps[-1].get("y") == ev.get("y"):
+                steps[-1]["dy"] += dy
+            else:
+                steps.append({"action": "scroll", "x": ev.get("x"), "y": ev.get("y"),
+                              "dx": ev.get("dx") or 0, "dy": dy})
         elif t == "command":
             flush_keys()
             steps.append({"action": "command", "text": ev.get("text")})
     flush_keys()
-    # Gabungkan type berurutan yang terpisah hanya oleh klik kecil tidak dilakukan:
-    # biarkan apa adanya agar transparan; batasi 300 langkah pertama yang bermakna.
+    if held is not None:
+        steps.append({"action": "click", "x": held[0], "y": held[1], "button": held[2]})
     steps = [s for s in steps if s.get("action") != "mouse_move"]
     return steps[:300]
 
@@ -247,6 +271,15 @@ def forget(name_or_slug):
 RISKY = ("submit", "send", "pay", "delete", "purchase", "checkout", "confirm payment")
 
 
+def _mouse_ps(body):
+    """PowerShell snippet mouse_event (down/up/move/wheel) — dipakai replay click/drag/scroll."""
+    return (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$sig='[DllImport(\"user32.dll\")] public static extern void mouse_event(uint f,int x,int y,uint d,IntPtr e);'; "
+        "Add-Type -MemberDefinition $sig -Name M -Namespace W -PassThru | Out-Null; " + body
+    )
+
+
 def run_skill(name_or_slug, jarvis, goal=""):
     """Jalankan SOP: aksi dibatasi, aksi berisiko berhenti untuk approval.
 
@@ -275,12 +308,18 @@ def run_skill(name_or_slug, jarvis, goal=""):
                 vk = keymap.get(str(st["key"]).lower(), "{" + str(st["key"]).upper() + "}")
                 jarvis.run_ps(f"Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{vk}')")
             elif act == "click" and st.get("x") is not None:
-                jarvis.run_ps(
-                    "Add-Type -AssemblyName System.Windows.Forms; "
-                    f"[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point({int(st['x'])},{int(st['y'])}); "
-                    "$sig='[DllImport(\"user32.dll\")] public static extern void mouse_event(uint f,int x,int y,uint d,IntPtr e);'; "
-                    "Add-Type -MemberDefinition $sig -Name M -Namespace W -PassThru | Out-Null; [W.M]::mouse_event(2,0,0,0,[IntPtr]::Zero); [W.M]::mouse_event(4,0,0,0,[IntPtr]::Zero)"
-                )
+                jarvis.run_ps(_mouse_ps(f"[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point({int(st['x'])},{int(st['y'])}); [W.M]::mouse_event(2,0,0,0,[IntPtr]::Zero); [W.M]::mouse_event(4,0,0,0,[IntPtr]::Zero)"))
+            elif act == "move" and st.get("x") is not None:
+                jarvis.run_ps(_mouse_ps(f"[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point({int(st['x'])},{int(st['y'])});"))
+            elif act == "drag" and st.get("from_x") is not None:
+                jarvis.run_ps(_mouse_ps(
+                    f"[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point({int(st['from_x'])},{int(st['from_y'])}); "
+                    "[W.M]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 120; "
+                    f"[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point({int(st['to_x'])},{int(st['to_y'])}); "
+                    "Start-Sleep -Milliseconds 80; [W.M]::mouse_event(4,0,0,0,[IntPtr]::Zero)"
+                ))
+            elif act == "scroll" and st.get("dy"):
+                jarvis.run_ps(_mouse_ps(f"[W.M]::mouse_event(0x0800,0,0,{int(st['dy'])*120},[IntPtr]::Zero)"))
             elif act == "command" and st.get("text"):
                 done.append(f"{i}. (recorded command) {st['text']}")
                 continue
