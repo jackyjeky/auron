@@ -8,7 +8,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <style>
   :root{ --ac:#38bdf8; --amber:#ffb347; --green:#3dff8e; --bg:#05080e;
-         --panel:rgba(10,16,26,.72); --line:rgba(56,189,248,.28); }
+         --panel:rgba(255,255,255,.07); --panel-strong:rgba(255,255,255,.11);
+         --line:rgba(255,255,255,.16); --line-hi:rgba(255,255,255,.38);
+         --glass-blur:14px; --glass-sat:1.35; }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;background:var(--bg);color:#cfe9f7;font-family:"Share Tech Mono",monospace;overflow:hidden}
   #scene{position:fixed;inset:0;width:100%;height:100%}
@@ -46,7 +48,13 @@
   .tryBtn:hover{border-color:var(--ac);color:#fff}
 
   /* ===== Kanan: panel instrumen ===== */
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:13px 16px}
+  .card{
+    background:linear-gradient(135deg, rgba(255,255,255,.10), rgba(255,255,255,.03) 55%, rgba(255,255,255,.06));
+    border:1px solid var(--line); border-radius:14px; padding:13px 16px;
+    backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));
+    -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));
+    box-shadow:inset 0 1px 0 var(--line-hi), inset 0 -1px 0 rgba(255,255,255,.04), 0 18px 44px rgba(0,0,0,.45);
+  }
   .card h3{margin:0 0 7px;font-size:10px;letter-spacing:.25em;color:var(--ac);font-weight:normal}
   #sysPanel{right:20px;top:16px;width:242px}
   .statRow{display:flex;justify-content:space-between;align-items:baseline;padding:5px 0;border-bottom:1px dashed rgba(56,189,248,.12)}
@@ -112,12 +120,17 @@
 
   /* ===== Dock ringkas + input ===== */
   #dock{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);display:flex;gap:8px;z-index:4}
-  .dockBtn{background:var(--panel);color:#cfe9f7;border:1px solid var(--line);border-radius:999px;
-    padding:8px 14px;font-family:Orbitron,sans-serif;font-size:9.5px;letter-spacing:.12em;cursor:pointer}
+  .dockBtn{background:rgba(255,255,255,.07);color:#eaf6fe;border:1px solid var(--line);border-radius:999px;
+    padding:8px 14px;font-family:Orbitron,sans-serif;font-size:9.5px;letter-spacing:.12em;cursor:pointer;
+    backdrop-filter:blur(10px) saturate(1.3); -webkit-backdrop-filter:blur(10px) saturate(1.3);
+    box-shadow:inset 0 1px 0 var(--line-hi)}
   .dockBtn:hover{border-color:var(--ac)}
   .dockBtn.active{background:var(--ac);color:#04121d;border-color:var(--ac)}
   #bottomBar{position:fixed;left:0;right:0;bottom:0;height:60px;z-index:3;
-    border-top:1px solid var(--line);background:rgba(5,9,16,.9);
+    border-top:1px solid var(--line);
+    background:linear-gradient(180deg, rgba(255,255,255,.06), rgba(10,16,26,.45));
+    backdrop-filter:blur(16px) saturate(1.35); -webkit-backdrop-filter:blur(16px) saturate(1.35);
+    box-shadow:inset 0 1px 0 var(--line-hi);
     display:flex;align-items:center;gap:12px;padding:0 16px}
   button{font-family:Orbitron,sans-serif;letter-spacing:.12em;cursor:pointer;color:#04121d;background:var(--ac);border:0;border-radius:6px;padding:10px 18px}
   button:disabled{opacity:.5;cursor:wait}
@@ -205,7 +218,8 @@
 
   /* Hover interaktif: panel terangkat dikit + glow (transform saja) */
   .card{transition:transform .35s var(--ease), border-color .35s var(--ease), box-shadow .35s var(--ease)}
-  .card:hover{transform:translateY(-2px); border-color:var(--ac); box-shadow:0 8px 28px rgba(56,189,248,.14)}
+  .card:hover{transform:translateY(-2px); border-color:var(--line-hi);
+    box-shadow:inset 0 1px 0 var(--line-hi), 0 14px 36px rgba(0,0,0,.5), 0 0 22px var(--ac-glow, rgba(56,189,248,.18))}
 
   /* Dock & tombol kecil: scale + glow, bukan layout shift */
   .dockBtn,.miniBtn,.optBtn,.tryBtn,.winItem{transition:transform .22s var(--spring), background .22s var(--ease), border-color .22s var(--ease), color .22s var(--ease)}
@@ -405,6 +419,9 @@
   <div class="row"><div class="lbl">MOTION</div>
     <button class="optBtn" data-motion="full">FULL</button><button class="optBtn" data-motion="calm">CALM</button><button class="optBtn" data-motion="still">STILL</button>
   </div>
+  <div class="row"><div class="lbl">GLASS BLUR</div>
+    <button class="optBtn" data-glass="0">OFF</button><button class="optBtn" data-glass="8">SOFT</button><button class="optBtn" data-glass="14">MEWAH</button><button class="optBtn" data-glass="22">MAX</button>
+  </div>
 </div>
 
 <section id="stage" class="card hidden" aria-label="Hasil tugas">
@@ -445,7 +462,7 @@
   const D = window.JARVIS_DATA || {};
   const speaking = { value:false };
   const state = { mode:'idle' }; // idle | listening | thinking | speaking
-  let LOOK = { accent:'#38bdf8', bg:'grid', centre:'core', motion:'full' };
+  let LOOK = { accent:'#38bdf8', bg:'grid', centre:'core', motion:'full', glass:14 };
   try { const saved = JSON.parse(localStorage.getItem('jarvisLook3') || '{}'); LOOK = Object.assign(LOOK, saved); } catch(e){}
   LOOK.centre = 'core';
 
@@ -460,16 +477,19 @@
     document.querySelectorAll('[data-c]').forEach(b => b.classList.toggle('active', b.dataset.c === LOOK.accent));
     document.querySelectorAll('[data-bg]').forEach(b => b.classList.toggle('active', b.dataset.bg === LOOK.bg));
     document.querySelectorAll('[data-motion]').forEach(b => b.classList.toggle('active', b.dataset.motion === LOOK.motion));
+    document.querySelectorAll('[data-glass]').forEach(b => b.classList.toggle('active', Number(b.dataset.glass) === Number(LOOK.glass || 14)));
   }
   function applyLook(){
     document.documentElement.style.setProperty('--ac', LOOK.accent);
-    document.documentElement.style.setProperty('--line', rgba(.28));
+    document.documentElement.style.setProperty('--ac-glow', rgba(.18));
+    document.documentElement.style.setProperty('--glass-blur', (LOOK.glass ?? 14) + 'px');
     try { localStorage.setItem('jarvisLook3', JSON.stringify(LOOK)); } catch(e){}
     markActive();
   }
   document.querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', () => { LOOK.accent = b.dataset.c; applyLook(); }));
   document.querySelectorAll('[data-bg]').forEach(b => b.addEventListener('click', () => { LOOK.bg = b.dataset.bg; applyLook(); }));
   document.querySelectorAll('[data-motion]').forEach(b => b.addEventListener('click', () => { LOOK.motion = b.dataset.motion; applyLook(); }));
+  document.querySelectorAll('[data-glass]').forEach(b => b.addEventListener('click', () => { LOOK.glass = Number(b.dataset.glass); applyLook(); }));
 
   /* ---------- Data statis ---------- */
   document.getElementById('greeting').textContent = D.greeting || '';
