@@ -186,6 +186,56 @@
     #stage{top:64px;width:calc(100vw - 16px);max-height:calc(100vh - 210px)}
     #toast{right:10px;left:10px;max-width:none}
   }
+  /* ===== Polish gacor (GPU-only, nol beban server) =====
+     Semua animasi di bawah ini transform/opacity (compositor) — tidak ada
+     layout/repaint mahal. Guard-nya: prefers-reduced-motion dihormati,
+     dan JS perf-guard yang sudah ada tetap bisa mematikan motion. */
+  :root{ --spring:cubic-bezier(.22,.9,.28,1.18); --ease:cubic-bezier(.25,.8,.35,1); --ease-out:cubic-bezier(.16,1,.3,1); }
+
+  /* Entrance: panel masuk bergantian (stagger), murah karena transform saja */
+  @keyframes riseIn{ from{opacity:0; transform:translateY(14px) scale(.985);} to{opacity:1; transform:translateY(0) scale(1);} }
+  @keyframes coreIn{ from{opacity:0; transform:translate(-50%,-46%) scale(.92);} to{opacity:1; transform:translate(-50%,-50%) scale(1);} }
+  body:not(.focus-mode) #brand{animation:riseIn .7s var(--ease-out) both}
+  body:not(.focus-mode) #meta{animation:riseIn .7s var(--ease-out) .08s both}
+  body:not(.focus-mode) #sysPanel{animation:riseIn .7s var(--ease-out) .14s both}
+  body:not(.focus-mode) #connPanel{animation:riseIn .7s var(--ease-out) .22s both}
+  body:not(.focus-mode) #weatherCard{animation:riseIn .7s var(--ease-out) .3s both}
+  #coreWrap{animation:coreIn .9s var(--spring) both}
+  body.focus-mode #coreWrap{animation:none}
+
+  /* Hover interaktif: panel terangkat dikit + glow (transform saja) */
+  .card{transition:transform .35s var(--ease), border-color .35s var(--ease), box-shadow .35s var(--ease)}
+  .card:hover{transform:translateY(-2px); border-color:var(--ac); box-shadow:0 8px 28px rgba(56,189,248,.14)}
+
+  /* Dock & tombol kecil: scale + glow, bukan layout shift */
+  .dockBtn,.miniBtn,.optBtn,.tryBtn,.winItem{transition:transform .22s var(--spring), background .22s var(--ease), border-color .22s var(--ease), color .22s var(--ease)}
+  .dockBtn:hover,.miniBtn:hover,.optBtn:hover,.tryBtn:hover{transform:translateY(-1px) scale(1.04)}
+  .dockBtn:active,.miniBtn:active,.optBtn:active,.tryBtn:active{transform:translateY(1px) scale(.96)}
+  .winItem:hover{transform:translateX(3px)}
+  .mailCard,.winCard,.taskCard{transition:transform .3s var(--ease), border-color .3s var(--ease), background .3s var(--ease)}
+  .mailCard:hover,.winCard:hover,.taskCard:hover{transform:translateY(-1px); border-color:var(--ac)}
+  .mailCard.open{animation:riseIn .35s var(--ease-out) both}
+
+  /* Stage: spring masuk, bukan muncul mendadak */
+  #stage{animation:stageIn .5s var(--spring) both}
+  @keyframes stageIn{ from{opacity:0; transform:translateX(-50%) translateY(16px) scale(.97);} to{opacity:1; transform:translateX(-50%) translateY(0) scale(1);} }
+  #toast{animation:toastIn .4s var(--spring) both}
+  @keyframes toastIn{ from{opacity:0; transform:translateX(18px) scale(.96);} to{opacity:1; transform:translateX(0) scale(1);} }
+
+  /* Core: transisi spring saat focus-mode (dulu .45s ease linear) */
+  #coreWrap{transition:transform .65s var(--spring)}
+  #coreBtn{transition:transform .3s var(--spring)}
+  #coreBtn:hover{transform:scale(1.03)}
+  #coreBtn:active{transform:scale(.97)}
+
+  /* State label: transisi halus antar mode */
+  #coreState{transition:opacity .3s var(--ease), transform .3s var(--ease)}
+  #coreHint{transition:opacity .3s var(--ease)}
+
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important}
+  }
+
   @media (max-width:820px){
     #weatherCard{display:none}
     #sysPanel{width:192px}
@@ -455,14 +505,33 @@
 
   /* ---------- Panel sistem (/stats) ---------- */
   const SYS = { cpu:0, mem:0, disk:0 };
+  // Angka count-up halus: interpolasi di rAF, bukan loncat tiap poll
+  const dispVal = { cpu:0, mem:0, disk:0 };
+  function countUpLoop(){
+    requestAnimationFrame(countUpLoop);
+    if(document.hidden) return;
+    for(const k of ['cpu','mem','disk']){
+      dispVal[k] += (SYS[k] - dispVal[k]) * 0.12;
+      if(Math.abs(SYS[k] - dispVal[k]) < 0.05) dispVal[k] = SYS[k];
+    }
+    const set = (idV, idB, v) => {
+      const el = document.getElementById(idV), bar = document.getElementById(idB);
+      if(el){ el.textContent = Math.round(v) + '%'; el.classList.toggle('warn', v > 85); }
+      if(bar){ bar.style.width = Math.min(100, v) + '%'; bar.classList.toggle('warn', v > 85); }
+    };
+    set('statCpu','barCpu', dispVal.cpu);
+    set('statMem','barMem', dispVal.mem);
+    set('statDisk','barDisk', dispVal.disk);
+  }
+  requestAnimationFrame(countUpLoop);
+
   async function pollStats(){
     try{
       const r = await (await fetch('/stats')).json();
       SYS.cpu = r.cpu||0; SYS.mem = r.mem||0; SYS.disk = r.disk||0;
       const set = (idV, idB, v) => {
-        const el = document.getElementById(idV), bar = document.getElementById(idB);
+        const el = document.getElementById(idV);
         if(el){ el.textContent = (v == null ? '–' : Math.round(v) + '%'); el.classList.toggle('warn', v > 85); }
-        if(bar){ bar.style.width = Math.min(100, v || 0) + '%'; bar.classList.toggle('warn', v > 85); }
       };
       set('statCpu','barCpu', r.cpu);
       set('statMem','barMem', r.mem);
@@ -543,22 +612,56 @@
     s: (Math.random()*0.5 + 0.15) * (Math.random() < 0.5 ? -1 : 1),
     sz: Math.random()*1.8 + 0.7,
   }));
+  // Sprite debu di-pre-render sekali (bukan arc() per partikel per frame)
+  const dustSprite = (() => {
+    const s = document.createElement('canvas'); s.width = s.height = 16;
+    const g = s.getContext('2d');
+    const gr = g.createRadialGradient(8,8,0,8,8,8);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.4, 'rgba(255,255,255,.55)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0,0,16,16);
+    return s;
+  })();
+  // Parallax kursor: inti mengikuti mouse secara lembut (lerp, murah)
+  const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
+  addEventListener('pointermove', e => {
+    pointer.tx = (e.clientX / Math.max(1, innerWidth) - 0.5) * 2;
+    pointer.ty = (e.clientY / Math.max(1, innerHeight) - 0.5) * 2;
+  }, { passive:true });
+  // Shockwave saat core diklik (satu ring membesar lalu hilang)
+  const shock = { t0: -1e9 };
+  document.getElementById('coreBtn')?.addEventListener('click', () => { shock.t0 = performance.now(); });
+
   function drawDust(t, R){
+    cctx.globalCompositeOperation = 'lighter';
     for(const p of dust){
       const a = p.a + t*p.s;
       const rr = R*p.r*(1 + 0.05*Math.sin(t*1.3 + p.a*3));
-      const x = CC + Math.cos(a)*rr, y = CC + Math.sin(a)*rr*0.92;
-      cctx.fillStyle = rgba(0.35 + 0.3*Math.abs(Math.sin(p.a*2 + t*0.7)));
-      cctx.beginPath(); cctx.arc(x, y, p.sz, 0, 7); cctx.fill();
+      const x = CC + Math.cos(a)*rr + pointer.x*10, y = CC + Math.sin(a)*rr*0.92 + pointer.y*8;
+      const sz = p.sz*3.2;
+      cctx.globalAlpha = 0.25 + 0.35*Math.abs(Math.sin(p.a*2 + t*0.7));
+      cctx.drawImage(dustSprite, x - sz/2, y - sz/2, sz, sz);
     }
+    cctx.globalAlpha = 1;
+    cctx.globalCompositeOperation = 'source-over';
   }
   function drawCore(now){
     const t = now/1000;
     cctx.clearRect(0,0,CW,CW);
+    // lerp parallax (sekali per frame, bukan per elemen)
+    pointer.x += (pointer.tx - pointer.x) * 0.06;
+    pointer.y += (pointer.ty - pointer.y) * 0.06;
     const R = CC*0.66;
     const amp = waveAmp(t);
 
     drawDust(t, R);
+    // shockwave klik
+    const sage = (now - shock.t0) / 900;
+    if(sage >= 0 && sage < 1){
+      cctx.strokeStyle = rgba(0.8 * (1 - sage)); cctx.lineWidth = 2.5;
+      cctx.beginPath(); cctx.arc(CC + pointer.x*8, CC + pointer.y*6, R*(0.3 + sage*1.5), 0, 7); cctx.stroke();
+    }
     // radar sweep
     const sweep = t*1.2 % (Math.PI*2);
     cctx.fillStyle = rgba(state.mode === 'listening' ? 0.10 : 0.05);
