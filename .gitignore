@@ -28,4 +28,7 @@ logs/
 tasks/
 undo.jsonl
 routines.json
+approvals.json
+audit.jsonl
+scenes.json
 opencode.db*

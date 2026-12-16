@@ -1345,7 +1345,7 @@ def ask_brain(text):
         return envelope(redact_secrets(win), "toast")
     inst = try_instant_action(text)
     if inst is not None:
-        if inst.startswith("Screenshot disimpan:"):
+        if inst.startswith("Screenshot saved:"):
             ts = int(time.time())
             return envelope(redact_secrets(inst), "screenshot", "SCREENSHOT",
                             url=f"/screenshot/latest?t={ts}")
@@ -1379,8 +1379,8 @@ def ask_brain(text):
         if not failed2 and not is_intent_only(reply2):
             return envelope(redact_secrets(reply2), "text")
         if not failed2:
-            return envelope(redact_secrets(reply2 + " (Catatan: itu masih baru niat — belum ada aksi terverifikasi.)"), "text")
-        return envelope(redact_secrets(reply + " (Percobaan eksekusi ulang gagal.)"), "text")
+            return envelope(redact_secrets(reply2 + " (Note: that was still only intent — no verified action.)"), "text")
+        return envelope(redact_secrets(reply + " (Re-execution attempt failed.)"), "text")
     return envelope(redact_secrets(reply), "text")
 
 
