@@ -991,6 +991,33 @@ def _tasks_items():
     return out
 
 
+class _LearnAPI:
+    """Jembatan plugin learn -> server (run_ps/launch/ask_agent)."""
+
+    @staticmethod
+    def run_ps(script, timeout=30):
+        return _run(_ps(script), timeout=timeout)
+
+    @staticmethod
+    def launch(path):
+        _launch_resolved(Path(path))
+
+    @staticmethod
+    def redact(text):
+        return redact_secrets(text)
+
+    @staticmethod
+    def log_undo(entry):
+        log_undo(entry)
+
+    @staticmethod
+    def ask_agent(prompt, timeout=TIMEOUT):
+        reply, failed = run_opencode(f"{SYSTEM_PROMPT}\n\n{prompt}")
+        if failed:
+            raise RuntimeError(reply)
+        return reply
+
+
 def try_plugins(text):
     """Plugin boleh balas string (→ toast) atau dict terstruktur
     {reply, type, title, items, url} — field teksnya diredaksi di sini."""
@@ -1061,6 +1088,17 @@ def _is_clipboard_read(text):
 def ask_brain(text):
     """Return envelope dict (kontrak baru). Handler /ask meneruskannya apa adanya."""
     low = text.strip().lower()
+    # Watch & Learn: catat perintah teks selama sesi belajar aktif
+    try:
+        import learn_mode as _lm
+        _lm.record_text(text, source="ask")
+        _learn = _lm.handle_learn_command(text, _LearnAPI())
+        if _learn is not None:
+            if isinstance(_learn, dict):
+                return _learn
+            return envelope(redact_secrets(str(_learn)), "toast")
+    except Exception as e:
+        print(f"[jarvis] learn mode error: {e}", file=sys.stderr)
     if re.search(r"\b(daftar|list|lihat|show)\b.{0,20}\b(tugas|tasks?)\b", low) or low.strip() in ("daftar tugas", "list tugas", "list tasks"):
         items = _tasks_items()
         return envelope("No background tasks yet." if not items else f"{len(items)} background tasks.",
@@ -1205,6 +1243,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/plugins":
             self._send(200, json.dumps({"plugins": [n for n, _ in PLUGINS]}))
+            return
+        if path == "/learn/status":
+            try:
+                import learn_mode as _lm
+                self._send(200, json.dumps(_lm.status()))
+            except Exception as e:
+                self._send(500, json.dumps({"error": str(e)}))
+            return
+        if path == "/learn/skills":
+            try:
+                import learn_mode as _lm
+                self._send(200, json.dumps({"skills": _lm.list_skills()}))
+            except Exception as e:
+                self._send(500, json.dumps({"error": str(e)}))
             return
         if path == "/screenshot/latest":
             shots = sorted((ROOT / "screenshots").glob("shot-*.png"), key=lambda p: p.stat().st_mtime, reverse=True) \

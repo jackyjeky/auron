@@ -32,6 +32,7 @@ Needs: Python 3.11+, Git, OpenCode (`npm i -g opencode-ai`), Chrome. Stop anytim
 - **Morning brief** — calendar + inbox (drafts only, never sends) + top-3 priorities.
 - **Face Lock** — locks until your face is recognized locally, or a PIN (SHA-256 hash).
 - **Plugins** — one Python file per feature in `plugins/`, auto-loaded.
+- **Learn Mode** — say "learn invoice", do the workflow once, say "stop learning". Auron records it, turns it into a skill (`skills/learned/`), and replays it later with new data — stopping before risky clicks for your approval.
 - **Safety** — OTP/card/key redaction on every reply; approval required for shutdown/delete/send/pay; secrets only via env vars.
 
 ## Google MCP setup (once, ~5 min)
