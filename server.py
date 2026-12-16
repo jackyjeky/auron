@@ -1,28 +1,40 @@
-"""JARVIS OVERKILL — server lokal (Python stdlib saja).
+"""AURON — server lokal (Python stdlib saja).
 
-Jalankan:  python server.py
+Jalankan:  python server.py   (atau .\start.ps1)
 Lalu buka: http://localhost:8765  (di Chrome untuk voice)
 
 Endpoint:
-  GET  /              -> dashboard.html (Voice Core HUD)
-  GET  /health        -> {ok, brain, model}
-  GET  /stats         -> CPU/mem/disk/uptime/processes untuk gauge HUD
-  GET  /weather       -> cuaca Open-Meteo (tanpa API key)
-  GET  /windows       -> daftar window terbuka (terverifikasi, via window_ctl.ps1)
-  GET  /tasks         -> daftar background tasks
-  POST /tasks {text}  -> buat background task (dijalankan agent, hasil di /tasks)
-  GET  /routines      -> daftar routine terjadwal
-  POST /routines {name, cron|every_minutes, text, enabled}
-  POST /ask {text}    -> perintah user. Urutan:
-      1) perintah deterministik lokal (window control, buka app/folder/file/URL,
-         volume/brightness/media/lock/screenshot/clipboard/jam/tanggal, undo)
+  GET  /                  -> dashboard.html (Voice Core HUD)
+  GET  /health            -> {ok, brain, model}
+  GET  /stats             -> CPU/mem/disk/uptime/processes untuk gauge HUD
+  GET  /weather           -> cuaca Open-Meteo (tanpa API key)
+  GET  /windows           -> daftar window terbuka (terverifikasi, via window_ctl.ps1)
+  GET  /connectors        -> status MCP asli (enabled/disabled + env ada/tidak, tanpa nilai)
+  GET  /tasks             -> daftar background tasks
+  POST /tasks {text}      -> buat background task (dijalankan agent, hasil di /tasks)
+  GET  /routines          -> daftar routine terjadwal
+  POST /routines {name, at|every_minutes, text, enabled}
+  GET  /scenes            -> daftar Window Scenes (preset tata letak window)
+  POST /scenes/run {name} -> jalankan scene (snap/minimise/volume, terverifikasi per item)
+  GET  /approvals         -> antrean approval pending (+ kedaluwarsa)
+  POST /approvals         -> buat permintaan approval (dari agent/plugin/manusia)
+  POST /approvals/{id}    -> {decision: approve|deny, scope?} — timeout = deny
+  GET  /learn/status      -> status sesi Learn Mode
+  GET  /learn/skills      -> skill terpelajar
+  GET  /plugins harga     -> plugin ter-load
+  GET  /screenshot/latest -> screenshot terakhir
+  POST /tts {text,...}    -> audio Fish (503 bila belum dikonfigurasi)
+  GET  /voice_status      -> status konfigurasi Fish (boolean saja)
+  POST /ask {text}        -> perintah user. Urutan:
+      1) perintah deterministik lokal (window control, scenes, buka app/folder/file/URL,
+         volume/brightness/media/lock/screenshot/clipboard/jam/tanggal, undo, learn)
       2) agent OpenCode (standalone, JSON) untuk sisanya — kerjakan sampai
          selesai + verifikasi; balasan intent-only dipaksa eksekusi ulang sekali.
       Semua balasan teks melewati redact_secrets().
 
 Tidak ada endpoint yang bisa mengirim email / memposting / membayar /
-menghapus permanen. Aksi berisiko (shutdown/restart) diblokir di jalur
-deterministik dan wajib approval eksplisit di jalur agent.
+menghapus permanen. Aksi berisiko masuk Approval Center (approve/deny +
+kedaluwarsa; tanpa jawaban = deny).
 Model: env JARVIS_MODEL (default opencode/muse-ember-1.1-free; Groq global
 ditolak karena limit TPM organisasinya lebih kecil dari 1 request agent).
 """
@@ -47,6 +59,10 @@ TIMEOUT = 280
 UNDO_LOG = ROOT / "undo.jsonl"
 TASKS_DIR = ROOT / "tasks"
 ROUTINES_FILE = ROOT / "routines.json"
+APPROVALS_FILE = ROOT / "approvals.json"
+SCENES_FILE = ROOT / "scenes.json"
+AUDIT_LOG = ROOT / "audit.jsonl"
+CONNECTORS_CACHE = {"ts": 0, "data": None}
 
 # --- env var user (hasil `setx`) dari registry bila belum ada di proses ini ---
 try:
@@ -678,16 +694,25 @@ def try_instant_action(text):
         except Exception as e:
             return f"Undo failed: {e}"
 
-    if re.search(r"\bshutdown\b|\brestart\b|\bmatikan (pc|komputer)\b|\bhidupkan ulang\b", low):
-        return "Blocked: shutdown/restart needs your explicit approval. Say 'yes shutdown now' if you really mean it."
-    if re.search(r"\biya shutdown\b|\bshutdown sekarang\b|\byes shutdown now\b", low):
-        return "Shutdown approval received — reply 'shutdown FINAL' to execute."
     if re.search(r"\bshutdown final\b", low):
+        # Gerbang Approval Center: tanpa approval yang sah, tidak dieksekusi.
+        approved = any(a.get("status") == "approved" and a.get("kind") == "shutdown"
+                       for a in _load_approvals())
+        if not approved:
+            return "Blocked: no approved shutdown request in the Approval Center. Ask 'shutdown' to create one first."
         try:
             subprocess.Popen(["shutdown", "/s", "/t", "5"])
+            _audit("shutdown.executed", "after approval")
             return "Shutdown scheduled in 5 seconds (cancel: shutdown /a)."
         except Exception:
             return "Shutdown failed."
+    if re.search(r"\b(iya shutdown|shutdown sekarang|yes shutdown now|shutdown)\b", low) \
+            or re.search(r"\b(restart|matikan (pc|komputer)|hidupkan ulang)\b", low):
+        kind = "restart" if "restart" in low or "hidupkan ulang" in low else "shutdown"
+        label = "Restart this PC" if kind == "restart" else "Shut down this PC"
+        entry = create_approval(kind, f"The user asked to {kind} this PC.", f"{kind} /s or /r (5s delay)", label, timeout_s=300)
+        return (f"Approval #{entry['id']} created ('{label}', expires in 5 minutes). "
+                f"Approve it in the HUD panel APPROVAL or say 'approve {entry['id']}', then 'shutdown FINAL'." )
 
     return None
 
@@ -876,6 +901,7 @@ def _parse_hhmm(s):
 def routines_loop():
     while True:
         try:
+            _expire_approvals(_load_approvals())
             now = datetime.now()
             routines = load_routines()
             changed = False
@@ -921,6 +947,210 @@ def try_task_command(text):
     if cm and ("task-" in low):
         tid = re.search(r"task-[\w-]+", low).group(0)
         return f"Task {tid} cancelled." if cancel_task(tid) else f"Task {tid} not found / already finished."
+    return None
+
+
+# --------------------------------------------------------------------------
+# Approval Center (audit + antrean): timeout = deny, selalu tercatat
+# --------------------------------------------------------------------------
+
+def _audit(action, detail=""):
+    try:
+        with open(AUDIT_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": datetime.now().isoformat(timespec="seconds"),
+                                "action": action, "detail": str(detail)[:500]}, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+def _load_approvals():
+    try:
+        items = json.loads(APPROVALS_FILE.read_text(encoding="utf-8"))
+        return items if isinstance(items, list) else []
+    except Exception:
+        return []
+
+
+def _save_approvals(items):
+    try:
+        APPROVALS_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _expire_approvals(items):
+    now = time.time()
+    changed = False
+    for it in items:
+        if it.get("status") == "pending" and it.get("expires_at", 0) <= now:
+            it["status"] = "expired"; it["decided_at"] = now
+            _audit("approval.expired", it.get("id", ""))
+            changed = True
+    return items, changed
+
+
+def create_approval(kind, reason, command, context_label="", timeout_s=300):
+    items, _ = _expire_approvals(_load_approvals())
+    aid = f"apr-{int(time.time()*1000)}"
+    entry = {"id": aid, "kind": kind, "reason": reason, "command": command,
+             "context_label": context_label, "status": "pending",
+             "created": time.time(), "expires_at": time.time() + timeout_s,
+             "timeout_s": timeout_s, "scope": ""}
+    items.append(entry)
+    _save_approvals(items[-200:])
+    _audit("approval.created", f"{aid} {kind} {command[:120]}")
+    return entry
+
+
+def decide_approval(aid, decision, scope=""):
+    items, _ = _expire_approvals(_load_approvals())
+    for it in items:
+        if it.get("id") == aid:
+            if it.get("status") != "pending":
+                return {"ok": False, "message": f"Approval {aid} already {it.get('status')}."}
+            it["status"] = "approved" if decision == "approve" else "denied"
+            it["scope"] = scope or "once"
+            it["decided_at"] = time.time()
+            _save_approvals(items)
+            _audit(f"approval.{'approved' if decision=='approve' else 'denied'}", f"{aid} scope={it['scope']}")
+            return {"ok": True, "id": aid, "status": it["status"]}
+    return {"ok": False, "message": f"Approval {aid} not found."}
+
+
+def list_approvals(pending_only=True):
+    items, changed = _expire_approvals(_load_approvals())
+    if changed:
+        _save_approvals(items)
+    if pending_only:
+        items = [i for i in items if i.get("status") == "pending"]
+    items.sort(key=lambda x: x.get("created", 0))
+    return items
+
+
+# --------------------------------------------------------------------------
+# Connector Health (status asli, tanpa membaca nilai secret)
+# --------------------------------------------------------------------------
+
+def connector_health():
+    now = time.time()
+    if CONNECTORS_CACHE["data"] is not None and now - CONNECTORS_CACHE["ts"] < 20:
+        return CONNECTORS_CACHE["data"]
+    servers = {}
+    try:
+        cfg = json.loads((ROOT / "opencode.json").read_text(encoding="utf-8"))
+        servers = (((cfg.get("mcp") or {}).get("servers")) or {})
+    except Exception:
+        servers = {}
+    try:
+        _read_user_env()
+    except Exception:
+        pass
+    out = {}
+    for name, spec in servers.items():
+        disabled = bool(spec.get("disabled"))
+        oauth = spec.get("oauth") or {}
+        env_names = []
+        for v in (oauth.get("client_id"), oauth.get("client_secret")):
+            m = re.match(r"^\{env:([A-Za-z0-9_]+)\}$", str(v or ""))
+            if m:
+                env_names.append(m.group(1))
+        for v in ((spec.get("environment") or {}).values()):
+            m = re.match(r"^\{env:([A-Za-z0-9_]+)\}$", str(v or ""))
+            if m:
+                env_names.append(m.group(1))
+        has_env = all(bool(os.environ.get(n)) for n in env_names) if env_names else True
+        if name in ("figma", "canva", "drawio", "robloxstudio"):
+            status = "excluded"
+        elif disabled:
+            status = "disabled"
+        elif not has_env:
+            status = "needs-env"
+        else:
+            status = "enabled"
+        out[name] = {"status": status, "env": env_names, "env_ok": has_env}
+    # Fish TTS lewat REST langsung (bukan MCP) — status dari konfigurasi voice
+    try:
+        _read_user_env()
+        out["fish-audio"] = {"status": "tts-ready" if (FISH_API_KEY and FISH_REF_ID) else "unconfigured",
+                             "env": ["FISH_API_KEY", "FISH_REF_ID"],
+                             "env_ok": bool(FISH_API_KEY and FISH_REF_ID)}
+    except Exception:
+        pass
+    CONNECTORS_CACHE.update(ts=now, data=out)
+    return out
+
+
+# --------------------------------------------------------------------------
+# Window Scenes (preset tata letak; tiap aksi terverifikasi per item)
+# --------------------------------------------------------------------------
+
+def load_scenes():
+    try:
+        d = json.loads(SCENES_FILE.read_text(encoding="utf-8"))
+        if isinstance(d, dict) and isinstance(d.get("scenes"), list):
+            return d["scenes"]
+    except Exception:
+        pass
+    return [
+        {"name": "focus", "label": "Focus mode",
+         "actions": [{"app": "*", "action": "minimize", "except": True}]},
+        {"name": "render", "label": "Render mode",
+         "actions": [{"app": "chrome", "action": "snapLeft"},
+                     {"app": "blender", "action": "snapRight"}]},
+        {"name": "content", "label": "Content mode",
+         "actions": [{"app": "chrome", "action": "maximize"}]},
+    ]
+
+
+def run_scene(name):
+    scenes = load_scenes()
+    scene = next((s for s in scenes if str(s.get("name", "")).lower() == str(name).lower()), None)
+    if not scene:
+        return {"reply": f"Scene '{name}' not found. Scenes: " + ", ".join(s['name'] for s in scenes), "type": "toast"}
+    report = []
+    for a in scene.get("actions") or []:
+        act = str(a.get("action") or "").lower()
+        app = str(a.get("app") or "")
+        if act not in ("minimize", "maximize", "restore", "snapleft", "snapright", "focus"):
+            report.append(f"{app or 'all'}: skipped (unknown action '{act}')")
+            continue
+        ctl = "snapLeft" if act == "snapleft" else "snapRight" if act == "snapright" else act
+        if app == "*" and a.get("except"):
+            r = run_window_ctl("list")
+            wins = (r or {}).get("windows") or []
+            for w in wins:
+                proc = w.get("process") or ""
+                if proc.lower() in ("chrome", "auron") or "auron" in (w.get("title") or "").lower():
+                    continue
+                rr = run_window_ctl(ctl, proc)
+                report.append(f"{proc}: {'OK' if (rr or {}).get('ok') else 'FAILED'}")
+        elif app:
+            rr = run_window_ctl(ctl, app)
+            ok = bool((rr or {}).get("ok"))
+            err = (rr or {}).get("message") or ""
+            report.append(f"{app}: {'OK' if ok else 'FAILED' + (' — ' + err if err else '')}")
+        else:
+            rr = run_window_ctl(ctl, "")
+            report.append(f"front window: {'OK' if (rr or {}).get('ok') else 'FAILED'}")
+    _audit("scene.run", name)
+    return {"reply": f"Scene '{scene.get('label') or name}' done:\n" + "\n".join("- " + r for r in report),
+            "type": "text", "title": f"SCENE · {str(name).upper()}"}
+
+
+def try_scene_command(text):
+    low = text.strip().lower()
+    m = re.search(r"\b(?:scene|mode)\s+([a-z0-9\-_]+)\b", low)
+    if not m and not re.search(r"\b(run|jalankan|aktifkan|pakai|use)\b.{0,20}\b(scene|mode)\b", low):
+        return None
+    name = m.group(1) if m else ""
+    if name in ("render", "focus", "content", "fokus", "konten"):
+        name = {"fokus": "focus", "konten": "content"}.get(name, name)
+        out = run_scene(name)
+        return out
+    if name:
+        scenes = load_scenes()
+        if any(str(s.get("name", "")).lower() == name for s in scenes):
+            return run_scene(name)
     return None
 
 
@@ -1103,12 +1333,15 @@ def ask_brain(text):
         items = _tasks_items()
         return envelope("No background tasks yet." if not items else f"{len(items)} background tasks.",
                         "tasks", "BACKGROUND TASKS", items)
+    scene = try_scene_command(text)
+    if scene is not None:
+        return scene
     win = try_window_command(text)
     if win is not None:
-        if win.startswith("Window terbuka:"):
+        if win.startswith("Window terbuka:") or win.startswith("Open windows:"):
             r = run_window_ctl("list")
             items = (r or {}).get("windows") or []
-            return envelope(redact_secrets(win), "windows", "WINDOWS TERBUKA", items)
+            return envelope(redact_secrets(win), "windows", "OPEN WINDOWS", items)
         return envelope(redact_secrets(win), "toast")
     inst = try_instant_action(text)
     if inst is not None:
@@ -1234,6 +1467,17 @@ class Handler(BaseHTTPRequestHandler):
             r = run_window_ctl("list")
             self._send(200, json.dumps(r or {"ok": False, "windows": []}))
             return
+        if path == "/connectors":
+            self._send(200, json.dumps({"connectors": connector_health()}))
+            return
+        if path == "/approvals":
+            items = list_approvals(pending_only=True)
+            pub = [{k: i.get(k) for k in ("id", "kind", "reason", "command", "context_label", "created", "expires_at", "timeout_s")} for i in items]
+            self._send(200, json.dumps({"approvals": pub, "count": len(pub)}))
+            return
+        if path == "/scenes":
+            self._send(200, json.dumps({"scenes": load_scenes()}))
+            return
         if path == "/tasks":
             pub = [{k: t.get(k) for k in ("id", "text", "status", "created", "started", "finished", "result")} for t in list_tasks()[:30]]
             self._send(200, json.dumps({"tasks": pub}))
@@ -1283,6 +1527,39 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?")[0]
         body = self._json_body()
+        if path == "/scenes/run":
+            name = str(body.get("name", "")).strip()
+            if not name:
+                self._send(400, json.dumps({"error": "name kosong"}))
+                return
+            self._send(200, json.dumps(run_scene(name), ensure_ascii=False))
+            return
+        if path == "/approvals":
+            kind = str(body.get("kind") or "generic").strip() or "generic"
+            reason = str(body.get("reason") or "").strip()
+            command = str(body.get("command") or "").strip()
+            if not command:
+                self._send(400, json.dumps({"error": "command kosong"}))
+                return
+            timeout_s = int(body.get("timeout_s") or 300)
+            entry = create_approval(kind, reason, command, str(body.get("context_label") or ""), timeout_s)
+            self._send(200, json.dumps({"approval": entry}, ensure_ascii=False))
+            return
+        m_apr = re.match(r"^/approvals/([^/]+)$", path)
+        if m_apr:
+            aid = m_apr.group(1)
+            decision = str(body.get("decision") or "").strip().lower()
+            scope = str(body.get("scope") or "once").strip().lower()
+            if decision not in ("approve", "deny", "approved", "denied"):
+                self._send(400, json.dumps({"error": "decision harus approve/deny"}))
+                return
+            decision = "approve" if decision.startswith("approve") else "deny"
+            if scope not in ("once", "session", "always"):
+                scope = "once"
+            res = decide_approval(aid, decision, scope)
+            code = 200 if res.get("ok") else 404
+            self._send(code, json.dumps(res, ensure_ascii=False))
+            return
         if path == "/tts":
             self._tts_post(body)
             return

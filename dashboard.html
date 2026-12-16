@@ -141,6 +141,7 @@
   #closer{font-size:11px;letter-spacing:.15em;white-space:nowrap;color:var(--ac);margin-left:auto}
 
   #voicePanel{left:50%;top:64px;transform:translateX(-50%);width:380px;z-index:6}
+  #aprPanel,#scenePanel{left:50%;bottom:118px;transform:translateX(-50%);width:460px;max-height:42vh;overflow:auto;z-index:6}
   #voicePanel .row{margin:10px 0}
   #voicePanel .lbl{font-size:10px;letter-spacing:.2em;color:var(--ac);margin-bottom:6px}
 
@@ -403,6 +404,20 @@
   </div>
 </div>
 
+<!-- APPROVAL CENTER -->
+<div class="hud card hidden" id="aprPanel">
+  <h3>APPROVAL CENTER <span id="aprRefresh" style="cursor:pointer;float:right" title="Refresh">↻</span></h3>
+  <div id="aprList">Memuat…</div>
+  <div class="dim" style="font-size:11px;margin-top:6px">Timeout = otomatis ditolak. Semua keputusan tercatat di audit log.</div>
+</div>
+
+<!-- SCENES -->
+<div class="hud card hidden" id="scenePanel">
+  <h3>WINDOW SCENES</h3>
+  <div id="sceneList">Memuat…</div>
+  <div class="dim" style="font-size:11px;margin-top:6px">Preset tata letak window — tiap aksi diverifikasi. Edit di scenes.json.</div>
+</div>
+
 <!-- LOOK PANEL -->
 <div class="hud card hidden" id="lookPanel">
   <h3>LOOK</h3>
@@ -438,6 +453,8 @@
   <button class="dockBtn" id="dockBrief">BRIEF</button>
   <button class="dockBtn" id="dockTalk">TALK</button>
   <button class="dockBtn" id="dockWin">WINDOWS</button>
+  <button class="dockBtn" id="dockApr">APPROVAL</button>
+  <button class="dockBtn" id="dockScenes">SCENES</button>
   <button class="dockBtn" id="dockVoice">VOICE</button>
   <button class="dockBtn" id="dockFace">FACE</button>
   <button class="dockBtn" id="dockShot">SHOT</button>
@@ -1108,12 +1125,12 @@
   document.getElementById('coreBtn').addEventListener('click', doTalk);
 
   /* ---------- Satu panel saja: stage menang atas semua drawer ---------- */
-  const allDrawers = ['winPanel', 'shotPanel', 'taskPanel', 'lookPanel', 'voicePanel'];
+  const allDrawers = ['winPanel', 'shotPanel', 'taskPanel', 'lookPanel', 'voicePanel', 'aprPanel', 'scenePanel'];
   function hideDrawersExcept(keepId){
     allDrawers.forEach(id => {
       if(id !== keepId) document.getElementById(id)?.classList.add('hidden');
     });
-    ['dockWin', 'dockShot', 'dockTask', 'dockLook', 'dockVoice'].forEach(id => {
+    ['dockWin', 'dockShot', 'dockTask', 'dockLook', 'dockVoice', 'dockApr', 'dockScenes'].forEach(id => {
       if(document.getElementById(id)) document.getElementById(id).classList.remove('active');
     });
   }
@@ -1399,6 +1416,84 @@
     if(open) markVoiceActive();
   });
   markVoiceActive();
+
+  /* ---------- Panel APPROVAL CENTER ---------- */
+  const aprPanel = document.getElementById('aprPanel'), aprList = document.getElementById('aprList');
+  const dockApr = document.getElementById('dockApr');
+  async function loadApprovals(){
+    try{
+      const r = await (await fetch('/approvals')).json();
+      const items = r.approvals || [];
+      aprList.innerHTML = '';
+      if(!items.length){
+        aprList.innerHTML = '<div class="dim" style="font-size:12px">Tidak ada yang menunggu keputusan.</div>';
+        return;
+      }
+      items.forEach(a => {
+        const card = document.createElement('div'); card.className = 'taskCard';
+        const remain = Math.max(0, Math.round((a.expires_at - Date.now()/1000)));
+        const hd = document.createElement('div');
+        hd.innerHTML = '<strong style="color:#eaf6fe"></strong> <span class="dim" style="font-size:11px"></span>';
+        hd.querySelector('strong').textContent = a.context_label || a.kind || 'Approval';
+        hd.querySelector('.dim').textContent = `${a.id} · ${remain}s tersisa`;
+        const why = document.createElement('div'); why.className = 'dim'; why.style.fontSize = '12px'; why.textContent = a.reason || '';
+        const cmd = document.createElement('pre'); cmd.style.cssText = 'margin:6px 0;font-size:11px'; cmd.textContent = a.command;
+        const acts = document.createElement('div'); acts.className = 'acts';
+        [['Approve once','approve','once'],['Approve session','approve','session'],
+         ['Always','approve','always'],['Deny','deny','once']].forEach(([label, dec, scope]) => {
+          const btn = document.createElement('button'); btn.className = 'miniBtn'; btn.textContent = label;
+          if(dec === 'deny') btn.style.borderColor = 'var(--amber)';
+          btn.addEventListener('click', async () => {
+            try{
+              const res = await (await fetch('/approvals/' + a.id, {
+                method:'POST', headers:{'Content-Type':'application/json'},
+                body: JSON.stringify({decision: dec, scope})})).json();
+              showToast(res.ok ? `Approval ${a.id}: ${res.status}` : (res.message || 'Gagal'), !res.ok);
+            }catch(e){ showToast('Server belum jalan (/approvals).', true); }
+            loadApprovals();
+          });
+          acts.appendChild(btn);
+        });
+        card.append(hd, why, cmd, acts);
+        aprList.appendChild(card);
+      });
+    }catch(e){ aprList.textContent = 'Server belum jalan (/approvals).'; }
+  }
+  dockApr.addEventListener('click', () => {
+    closeStage();
+    const open = aprPanel.classList.toggle('hidden') === false;
+    hideDrawersExcept(open ? 'aprPanel' : '');
+    dockApr.classList.toggle('active', open);
+    if(open) loadApprovals();
+  });
+  document.getElementById('aprRefresh').addEventListener('click', loadApprovals);
+  setInterval(() => { if(!aprPanel.classList.contains('hidden')) loadApprovals(); }, 5000);
+
+  /* ---------- Panel SCENES ---------- */
+  const scenePanel = document.getElementById('scenePanel'), sceneList = document.getElementById('sceneList');
+  const dockScenes = document.getElementById('dockScenes');
+  async function loadScenes(){
+    try{
+      const r = await (await fetch('/scenes')).json();
+      const scenes = r.scenes || [];
+      sceneList.innerHTML = '';
+      if(!scenes.length){ sceneList.innerHTML = '<div class="dim" style="font-size:12px">Belum ada scene.</div>'; return; }
+      scenes.forEach(s => {
+        const b = document.createElement('button'); b.className = 'winItem';
+        const acts = (s.actions || []).map(a => `${a.app || 'front'} → ${a.action}`).join(' · ');
+        b.textContent = `${s.label || s.name} — ${acts}`;
+        b.addEventListener('click', () => askJarvis('scene ' + s.name));
+        sceneList.appendChild(b);
+      });
+    }catch(e){ sceneList.textContent = 'Server belum jalan (/scenes).'; }
+  }
+  dockScenes.addEventListener('click', () => {
+    closeStage();
+    const open = scenePanel.classList.toggle('hidden') === false;
+    hideDrawersExcept(open ? 'scenePanel' : '');
+    dockScenes.classList.toggle('active', open);
+    if(open) loadScenes();
+  });
 
   /* ---------- Panel SCREENSHOT ---------- */
   const shotPanel = document.getElementById('shotPanel'), shotImg = document.getElementById('shotImg');

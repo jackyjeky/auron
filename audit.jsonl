@@ -1,0 +1,3 @@
+{"ts": "2026-12-16T12:28:42", "action": "approval.created", "detail": "apr-1797398922535 shutdown shutdown /s /t 5"}
+{"ts": "2026-12-16T12:28:42", "action": "approval.denied", "detail": "apr-1797398922535 scope=once"}
+{"ts": "2026-12-16T12:30:28", "action": "scene.run", "detail": "focus"}
