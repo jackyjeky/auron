@@ -31,4 +31,7 @@ routines.json
 approvals.json
 audit.jsonl
 scenes.json
+opencode.local.json
+plugins/loopy.py
+start-jarvis.cmd
 opencode.db*

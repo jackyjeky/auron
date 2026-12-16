@@ -35,7 +35,7 @@ Endpoint:
 Tidak ada endpoint yang bisa mengirim email / memposting / membayar /
 menghapus permanen. Aksi berisiko masuk Approval Center (approve/deny +
 kedaluwarsa; tanpa jawaban = deny).
-Model: env JARVIS_MODEL (default opencode/muse-ember-1.1-free; Groq global
+Model: env AURON_MODEL (legacy JARVIS_MODEL also accepted; default opencode/muse-ember-1.1-free; Groq global
 ditolak karena limit TPM organisasinya lebih kecil dari 1 request agent).
 """
 import json
@@ -52,9 +52,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-PORT = int(os.environ.get("JARVIS_PORT", "8765"))
-BRAIN = os.environ.get("JARVIS_BRAIN", "auto").lower()
-MODEL = os.environ.get("JARVIS_MODEL", "opencode/muse-ember-1.1-free")
+
+
+def _env_first(*names, default=""):
+    for n in names:
+        v = os.environ.get(n)
+        if v:
+            return v
+    return default
+
+
+PORT = int(_env_first("AURON_PORT", "JARVIS_PORT", default="8765"))
+BRAIN = _env_first("AURON_BRAIN", "JARVIS_BRAIN", default="auto").lower()
+MODEL = _env_first("AURON_MODEL", "JARVIS_MODEL", default="opencode/muse-ember-1.1-free")
 TIMEOUT = 280
 UNDO_LOG = ROOT / "undo.jsonl"
 TASKS_DIR = ROOT / "tasks"
@@ -69,7 +79,8 @@ try:
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as _key:
         for _var in ("GOOGLE_MCP_CLIENT_ID", "GOOGLE_MCP_CLIENT_SECRET",
-                     "GITHUB_PERSONAL_ACCESS_TOKEN", "FISH_API_KEY",
+                     "GITHUB_PERSONAL_ACCESS_TOKEN", "FISH_API_KEY", "FISH_REF_ID",
+                     "AURON_MODEL", "AURON_PORT", "AURON_BRAIN",
                      "JARVIS_MODEL", "JARVIS_PORT", "JARVIS_BRAIN"):
             if not os.environ.get(_var):
                 try:
@@ -81,9 +92,9 @@ try:
 except Exception:
     pass
 
-MODEL = os.environ.get("JARVIS_MODEL", MODEL)
-PORT = int(os.environ.get("JARVIS_PORT", PORT))
-BRAIN = os.environ.get("JARVIS_BRAIN", BRAIN).lower()
+MODEL = _env_first("AURON_MODEL", "JARVIS_MODEL", default=MODEL)
+PORT = int(_env_first("AURON_PORT", "JARVIS_PORT", default=str(PORT)))
+BRAIN = _env_first("AURON_BRAIN", "JARVIS_BRAIN", default=BRAIN).lower()
 TASKS_DIR.mkdir(exist_ok=True)
 
 FISH_API_KEY = ""
@@ -1510,7 +1521,47 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, shots[0].read_bytes(), "image/png")
             return
-        rel = "dashboard.html" if path in ("/", "") else path.lstrip("/")
+        if path == "/auron_data.js" and self.headers.get("X-Auron-Hero") == "1":
+            hero_js = r'''
+window.AURON_DATA = {
+  owner: "there",
+  greeting: "Welcome back. Here's your brief.",
+  language: "en-US",
+  modeLabel: "READY MODE · ENGLISH DEFAULT",
+  connectors: [
+    { name: "AURON Brain (OpenCode)", online: true },
+    { name: "Gmail (official Google)", online: false },
+    { name: "Calendar (official Google)", online: false },
+    { name: "GitHub MCP (Tom)", online: false },
+    { name: "Fish Audio", online: false },
+    { name: "Notion MCP", online: false },
+    { name: "Metricool MCP", online: false },
+    { name: "RevenueCat MCP", online: false },
+    { name: "Buffer MCP", online: false },
+    { name: "Meta Ads MCP", online: false }
+  ],
+  stats: [
+    { label: "Focus today", value: 0, display: "—" },
+    { label: "Unanswered inbox", value: 0, display: "—" },
+    { label: "Deadlines this week", value: 0, display: "—" }
+  ],
+  headline: [
+    { label: "Mode", value: "Ready for any project" },
+    { label: "Last brief", value: "Not run yet" },
+    { label: "Active MCPs", value: "—" }
+  ],
+  chip: "Connect Gmail + Calendar, verify read-only, then work from the HUD",
+  ticker: "AURON ready • Draft-only mode • Nothing is sent without permission • Edit auron_data.js • ",
+  brief: ["Good morning.", "Example brief"],
+  activity: ["auron_data.js loaded", "Waiting for a brief / voice command…"],
+  priorities: ["Provide a first project"]
+};
+window.JARVIS_DATA = window.AURON_DATA;
+'''
+            self._send(200, hero_js, "text/javascript; charset=utf-8")
+            return
+
+        rel = "dashboard.html" if path in ("/", "") else path.lstrip("/").split("?")[0]
         target = (ROOT / rel).resolve()
         if ROOT not in target.parents and target != ROOT:
             self._send(403, json.dumps({"error": "forbidden"}))

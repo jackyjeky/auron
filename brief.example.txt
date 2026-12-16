@@ -1,0 +1,1 @@
+Good morning. Calendar and inbox are not connected yet, so this brief is still an example. Three things to decide: complete AGENTS.md, enable one MCP in opencode.json, then run one read-only test. One thing to know: a dashboard without verified connectors is just a screensaver. What should I handle first?

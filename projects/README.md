@@ -1,9 +1,9 @@
-# Folder proyek
+# Projects
 
-Belum ada proyek tetap. Mode Jarvis: siap menerima proyek apa pun.
+No fixed project yet. AURON is in ready mode for any project.
 
-Cara pakai:
-1. Sebut proyeknya ke Jarvis (nama, tujuan, deadline kalau ada).
-2. Jarvis membuat folder `projects/<nama-proyek>/` dan `CONTEXT.md` isinya.
-3. Taruh / tunjukkan file proyek di folder itu, atau sebut path folder proyek di tempat lain.
-4. Jarvis mengaktifkan MCP yang dibutuhkan proyek tersebut satu per satu (kamu yang login), verifikasi read-only, lalu bekerja.
+How to use:
+1. Tell AURON the project (name, goal, deadline if any).
+2. AURON creates `projects/<project-name>/CONTEXT.md`.
+3. Place project files there, or point AURON to a folder elsewhere.
+4. AURON enables only the MCP that project needs, one at a time (you sign in), verifies read-only, then works.

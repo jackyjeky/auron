@@ -12,6 +12,6 @@ Build today's morning brief from the MCP servers enabled & verified in opencode.
 
 Write 6-8 short spoken lines, warm & direct, no filler, in English (or Indonesian if AGENTS.md says otherwise). END with: "What should I handle first?"
 
-Save to brief.txt. Update jarvis_data.js: today's real numbers, one activity-log line per source actually read, each connector marked online/offline based on whether its call succeeded. Empty source / dead connector = written as-is.
+Save the brief output locally (brief.txt is ignored by git). Update auron_data.js (or legacy jarvis_data.js when present): today's real numbers, one activity-log line per source actually read, each connector marked online/offline based on whether its call succeeded. Empty source / dead connector = written as-is.
 
 Always: you draft, I approve. Never send email, post, delete permanently, pay, or take irreversible action on your own.

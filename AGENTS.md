@@ -33,9 +33,9 @@ Mode: **ready for any project** (no fixed project; priorities are set per projec
 Warm, direct, no corporate filler. English by default (match the user's language). No long introductions.
 
 ## Components
-- Brain: OpenCode (`opencode run --standalone --format json`), model `opencode/muse-ember-1.1-free` (override `JARVIS_MODEL`).
+- Brain: OpenCode (`opencode run --standalone --format json`), model `opencode/muse-ember-1.1-free` (override `AURON_MODEL`; legacy `JARVIS_MODEL` also accepted).
 - HUD: `dashboard.html` — Voice Core (Standby→Listening→Thinking→Speaking), system status, Connected Apps, weather, Windows drawer, LOOK panel.
-- Server: `server.py` — `/ask`, `/stats`, `/weather`, `/windows`, `/tasks`, `/routines`, `/plugins`, `/health`.
+- Server: `server.py` — `/ask`, `/stats`, `/weather`, `/windows`, `/connectors`, `/approvals`, `/scenes`, `/tasks`, `/routines`, `/plugins`, `/learn/*`, `/health`.
 - Verified window control: `window_ctl.ps1` (minimise/maximise/restore/snap/focus/list by app name).
 - Skill: `.opencode/skills/morning-brief/`, Command: `/brief`, Sub-agent: `.opencode/agent/tom.md`.
-- Daily HUD data: `jarvis_data.js`. User context: this file.
+- Daily HUD data: `auron_data.js` (legacy `jarvis_data.js` still loaded as fallback when present). User context: this file.

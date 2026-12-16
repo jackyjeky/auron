@@ -65,7 +65,7 @@ if ($LASTEXITCODE -eq 0) { Ok "server.py valid" } else { Die "server.py failed t
 Write-Host "`nRequired env vars (once, in PowerShell/CMD):"
 Write-Host '  setx GOOGLE_MCP_CLIENT_ID "your-client-id"'
 Write-Host '  setx GOOGLE_MCP_CLIENT_SECRET "your-client-secret"'
-Write-Host '  # optional: GITHUB_PERSONAL_ACCESS_TOKEN, FISH_API_KEY, JARVIS_MODEL, JARVIS_PORT'
+Write-Host '  # optional: GITHUB_PERSONAL_ACCESS_TOKEN, FISH_API_KEY, AURON_MODEL, AURON_PORT (legacy JARVIS_* also accepted)'
 if (-not [Environment]::GetEnvironmentVariable('GOOGLE_MCP_CLIENT_ID','User')) {
   Warn "GOOGLE_MCP_CLIENT_ID is not set yet — Gmail/Calendar MCP will not sign in until you fill it (README step 3)."
 } else { Ok "GOOGLE_MCP_CLIENT_ID detected" }

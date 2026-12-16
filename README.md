@@ -2,69 +2,56 @@
 
 <p align="center"><img src="docs/logo.svg" width="96" alt="AURON Voice Core"></p>
 
-**A local AI agent for Windows — an OpenCode brain inside a Voice Core HUD. It opens apps, controls windows, reads your inbox, and runs background tasks. Python stdlib only, localhost only.**
+**A local AI agent for Windows — an OpenCode brain inside a Voice Core HUD. It opens apps, controls windows with read-back verification, drafts your morning brief (never sends it), and runs background tasks. Core server: Python stdlib only, bound to 127.0.0.1.**
 
 ![License](https://img.shields.io/github/license/jackyjeky/auron)
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
 
-![AURON HUD](docs/hero.png)
-
-> Reimplemented from scratch — inspired by Cindy Zhu's JARVIS tutorial, Mark LVIII, Jarvis Desktop, and OpenUltron. Not a fork.
+![AURON HUD — standby state](docs/hero.png)
 
 ## Quick start (Windows, one command)
+
+Review `install.ps1` first, or clone manually. The script checks prerequisites; it installs nothing.
 
 ```powershell
 irm https://raw.githubusercontent.com/jackyjeky/auron/main/install.ps1 | iex
 cd $HOME\auron; .\start.ps1
 ```
 
-Needs: Python 3.11+, Git, OpenCode (`npm i -g opencode-ai`), Chrome. Stop anytime: `.\stop.ps1`
+Manual alternative:
+
+```powershell
+git clone https://github.com/jackyjeky/auron.git
+cd auron
+python server.py
+```
+
+Open http://localhost:8765 in Chrome. Stop anytime with `.\stop.ps1`.
+
+**Needs:** Windows + PowerShell; Python 3.11+; Git; Node.js/npm + OpenCode (`npm i -g opencode-ai`); Chrome/Chromium only for voice input (text works in modern browsers).
 
 ## What it does
 
-- **Agent brain** — does the work with tools until done, then verifies by reading the result. Intent-only replies are forced to actually execute.
+- **Agent brain** — works with tools until done, then verifies by reading the result.
 - **Window control** — minimise/maximise/snap/focus/list **by app name**, every action read back from the OS.
+- **Approval Center** — risky actions wait for your Approve/Deny (once/session/always-rules); timeout means deny.
 - **Instant actions** — clock, volume, brightness, media keys, lock, screenshot, clipboard, undo. No model call.
 - **Open anything** — apps, folders, files, URLs (real resolver, never a guess).
 - **Background tasks & routines** — long jobs keep running; scheduled briefs fire themselves.
-- **MCP** — Gmail, Calendar, GitHub and more via your own OAuth (below). One at a time, read-only first.
+- **MCP** — Gmail, Calendar, GitHub and more via your own OAuth. One at a time, read-only first. See [docs/GCP-MCP.md](docs/GCP-MCP.md).
 - **Morning brief** — calendar + inbox (drafts only, never sends) + top-3 priorities.
-- **Face Lock** — locks until your face is recognized locally, or a PIN (SHA-256 hash).
-- **Plugins** — one Python file per feature in `plugins/`, auto-loaded.
-- **Learn Mode** — say "learn invoice", do the workflow once, say "stop learning". Auron records it, turns it into a skill (`skills/learned/`), and replays it later with new data — stopping before risky clicks for your approval.
-- **Safety** — OTP/card/key redaction on every reply; approval required for shutdown/delete/send/pay; secrets only via env vars.
+- **Face Lock** — experimental local face-profile lock, or PIN (SHA-256 hash).
+- **Learn Mode** — say "learn invoice", do the workflow once, say "stop learning". Auron records it, turns it into a skill, and replays it later with new data — stopping before risky clicks for your approval.
+- **Plugins** — one Python file per feature in `plugins/`, auto-loaded. See [docs/PLUGINS.md](docs/PLUGINS.md).
 
-## Google MCP setup (once, ~5 min)
+## Safety
 
-1. Create a personal OAuth client (Desktop app, tick *"Use this client for an AI-powered agent"*):
-   https://console.cloud.google.com/auth/overview/personal?clientType=desktop&isAgent=true
-2. Save it as env vars (never commit secrets):
-   ```powershell
-   setx GOOGLE_MCP_CLIENT_ID "your-client-id"
-   setx GOOGLE_MCP_CLIENT_SECRET "your-client-secret"
-   ```
-3. Open a **new** terminal, enable the services you need in `opencode.json`, then:
-   ```powershell
-   opencode mcp auth gmail --standalone
-   opencode mcp auth google-calendar --standalone
-   ```
+- Draft first for externals; approval required for shutdown/restart/delete/send/post/pay.
+- OTP/card/key/token values are redacted from replies.
+- Secrets belong in user env vars only — never commit them. See [SECURITY.md](SECURITY.md).
 
-Docs: https://developers.google.com/workspace/guides/configure-mcp-servers
-
-## Layout
-
-```
-server.py            — local server + brain routing + tasks/routines
-dashboard.html       — Voice Core HUD (one file, no build)
-window_ctl.ps1       — verified window control
-install/start/stop.ps1, Auron App Mode.cmd — one-command setup & launchers
-opencode.json        — MCP catalog (secrets via env vars)
-plugins/             — one file per feature (hello.py = example)
-.opencode/           — /brief command, morning-brief skill, tom sub-agent
-AGENTS.md            — agent rules (auto-read by OpenCode)
-jarvis_data.js       — daily HUD data (the file you edit)
-```
+> Reimplemented from scratch — inspired by Cindy Zhu's JARVIS tutorial, Mark LVIII, Jarvis Desktop, and OpenUltron. Not a fork.
 
 ## License
 
